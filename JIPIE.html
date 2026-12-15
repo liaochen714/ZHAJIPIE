@@ -1,0 +1,3778 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D 擬真台灣夜市炸雞排模擬器（物理拋翻・訂單連動評分）</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #0d0805;
+      font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+      color: #fff6e9;
+    }
+    #canvas-container {
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: grab;
+    }
+    #canvas-container.hover-interact { cursor: pointer; }
+    #canvas-container.dragging { cursor: grabbing; }
+
+    /* 頂部控制列 */
+    .top-bar {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .brand-card {
+      background: rgba(20, 12, 8, 0.88);
+      border: 1px solid rgba(255, 184, 77, 0.42);
+      border-radius: 12px;
+      padding: 10px 16px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    }
+    .brand-card h1 {
+      margin: 0;
+      font-size: 16px;
+      color: #ffb84d;
+      letter-spacing: 1px;
+    }
+    .controls-hint {
+      margin-top: 5px;
+      font-size: 12px;
+      color: #e2cfc0;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tag {
+      background: rgba(255, 184, 77, 0.16);
+      border: 1px solid rgba(255, 184, 77, 0.35);
+      color: #ffd699;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .hud-btn {
+      background: rgba(22, 14, 9, 0.9);
+      border: 1px solid rgba(255, 184, 77, 0.45);
+      color: #ffe3b8;
+      padding: 8px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.12s;
+    }
+    .hud-btn:hover {
+      background: rgba(255, 166, 43, 0.25);
+      transform: translateY(-1px);
+    }
+    .hud-btn.score-trigger {
+      background: linear-gradient(180deg, #ff9f2e 0%, #c95b0e 100%);
+      color: #fff;
+      border-color: #ffd166;
+    }
+
+    /* 左側客人點餐單（含即時達成勾選與客戶名稱） */
+    .order-slip {
+      position: fixed;
+      top: 86px;
+      left: 16px;
+      width: 266px;
+      background: #fbf2e1;
+      color: #2b1d14;
+      border-radius: 6px 6px 12px 12px;
+      padding: 12px 14px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      border-top: 6px solid #d62828;
+      z-index: 10;
+      pointer-events: auto;
+    }
+    .order-slip h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: #b81d1d;
+      border-bottom: 1px dashed #bfa88e;
+      padding-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .order-customer {
+      font-size: 12px;
+      color: #7c2d12;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+    .order-slip-body {
+      font-size: 12.5px;
+      line-height: 1.5;
+      font-weight: 700;
+      color: #2b1d14;
+      margin-bottom: 8px;
+    }
+    .order-checklist {
+      background: rgba(180, 130, 80, 0.14);
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .order-check-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #4a3525;
+      transition: color 0.2s;
+    }
+    .order-check-item.done {
+      color: #15803d;
+    }
+    .order-check-item.warn {
+      color: #b91c1c;
+    }
+    .order-slip-footer {
+      margin-top: 7px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: #7d5c43;
+      font-weight: 600;
+    }
+    .mini-switch-btn {
+      background: #e7d5bc;
+      border: 1px solid #b5946b;
+      color: #4a2e16;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mini-switch-btn:hover {
+      background: #dcc19d;
+    }
+
+    /* 翻面特技浮動提示 */
+    .flip-callout {
+      position: fixed;
+      top: 128px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.8);
+      background: linear-gradient(90deg, rgba(217, 119, 6, 0.95), rgba(234, 88, 12, 0.95));
+      border: 2px solid #fef08a;
+      color: #fffbeb;
+      padding: 7px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), 0 0 20px rgba(250, 204, 21, 0.45);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 15;
+      transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .flip-callout.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    /* 底部即時區域提示 */
+    .step-toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(180deg, rgba(30, 18, 11, 0.93) 0%, rgba(16, 10, 6, 0.96) 100%);
+      border: 1.5px solid rgba(255, 184, 77, 0.72);
+      border-radius: 16px;
+      padding: 11px 22px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.75);
+      z-index: 10;
+      text-align: center;
+      min-width: 360px;
+      max-width: 92vw;
+      pointer-events: none;
+    }
+    .step-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: #ff9f2e;
+      letter-spacing: 1px;
+      margin-bottom: 3px;
+    }
+    .step-desc {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff8ee;
+      line-height: 1.4;
+    }
+
+    /* 華麗動畫評分面板 */
+    .review-card {
+      position: fixed;
+      top: 84px;
+      right: 16px;
+      width: 348px;
+      background: linear-gradient(180deg, rgba(32, 19, 12, 0.97) 0%, rgba(18, 11, 7, 0.98) 100%);
+      border: 2px solid #ffb84d;
+      border-radius: 16px;
+      padding: 15px 18px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.8), 0 0 28px rgba(255, 166, 43, 0.25);
+      display: none;
+      z-index: 20;
+      overflow: hidden;
+    }
+    .review-card.pop-in {
+      animation: cardSlideIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes cardSlideIn {
+      0% { opacity: 0; transform: translateX(42px) scale(0.94); }
+      100% { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    @keyframes cardShake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-5px, 4px); }
+      40% { transform: translate(5px, -3px); }
+      60% { transform: translate(-3px, -2px); }
+      80% { transform: translate(3px, 2px); }
+    }
+    .review-card.stamp-shake {
+      animation: cardShake 0.32s ease-out;
+    }
+
+    .review-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 184, 77, 0.3);
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+    }
+    .review-header h3 {
+      margin: 0;
+      color: #ffb84d;
+      font-size: 15px;
+    }
+    .total-score-box {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+    }
+    .total-score-num {
+      font-size: 32px;
+      font-weight: 900;
+      color: #ffd166;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 0 14px rgba(255, 184, 77, 0.5);
+    }
+    .total-score-unit {
+      font-size: 13px;
+      color: #d9bfa3;
+      font-weight: 700;
+    }
+
+    .stamp-wrap {
+      position: relative;
+      min-height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 2px 0 8px;
+    }
+    .rank-stamp {
+      display: inline-block;
+      padding: 5px 15px;
+      border: 3px double #ff595e;
+      border-radius: 10px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
+      color: #ff595e;
+      background: rgba(255, 89, 94, 0.1);
+      transform: scale(2.6) rotate(-14deg);
+      opacity: 0;
+      box-shadow: 0 0 18px rgba(255, 89, 94, 0.35);
+    }
+    .rank-stamp.slammed {
+      animation: stampSlam 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes stampSlam {
+      0% { opacity: 0; transform: scale(2.8) rotate(-18deg); }
+      65% { opacity: 1; transform: scale(0.92) rotate(-3deg); }
+      85% { opacity: 1; transform: scale(1.04) rotate(-4.5deg); }
+      100% { opacity: 1; transform: scale(1) rotate(-4deg); }
+    }
+
+    .metrics-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 9px;
+    }
+    .metric-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    .metric-row.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .metric-label-line {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #f3dfc8;
+    }
+    .metric-bar-bg {
+      width: 100%;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .metric-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #ff9f2e, #4cd964);
+      transition: width 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .metric-bar-fill.order-highlight {
+      background: linear-gradient(90deg, #38bdf8, #4cd964);
+    }
+
+    .review-text {
+      font-size: 12px;
+      line-height: 1.52;
+      color: #e8d5c0;
+      background: rgba(0, 0, 0, 0.34);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      max-height: 132px;
+      overflow-y: auto;
+    }
+    .review-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .next-btn {
+      flex: 1;
+      padding: 9px;
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #ff9f2e 0%, #d96b14 100%);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .next-btn.secondary {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 184, 77, 0.4);
+      color: #ffe3b8;
+    }
+    .next-btn:hover { filter: brightness(1.1); }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="top-bar">
+    <div class="brand-card">
+      <h1>🍗 3D 擬真台灣夜市炸雞排模擬器</h1>
+      <div class="controls-hint">
+        <span><span class="tag">三種拋翻玩法</span> ①用「油炸夾」挑起拋翻 ②甩動或雙擊雞排空中翻轉 ③顛動炸籃拋翻</span>
+        <span><span class="tag">右鍵拖曳</span> 轉視角</span>
+        <span><span class="tag">滾輪</span> 縮放</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="hud-btn score-trigger" id="btn-score">🏆 依訂單請客人評分</button>
+      <button class="hud-btn" id="btn-labels">🏷️ 物品貼紙：顯示</button>
+      <button class="hud-btn" id="btn-focus">🎥 聚焦雞排</button>
+      <button class="hud-btn" id="btn-sound">🔊 音效：開啟</button>
+    </div>
+  </div>
+
+  <div class="order-slip">
+    <h3>
+      <span>🧾 客戶點餐單</span>
+      <span id="order-id">#01</span>
+    </h3>
+    <div class="order-customer" id="order-customer">👤 熟客：夜班工程師阿明</div>
+    <div class="order-slip-body" id="order-body"></div>
+    <div class="order-checklist" id="order-checklist"></div>
+    <div class="order-slip-footer">
+      <span>※ 評分會核對訂單項目！</span>
+      <button class="mini-switch-btn" id="btn-cycle-order">換一張單 ↻</button>
+    </div>
+  </div>
+
+  <div class="flip-callout" id="flip-callout">✨ 黃金時機空中拋翻！</div>
+
+  <div class="review-card" id="review-card">
+    <div class="review-header">
+      <h3>🏆 客戶與老饕綜合評鑑</h3>
+      <div class="total-score-box">
+        <span class="total-score-num" id="total-score-num">0</span>
+        <span class="total-score-unit">/ 100 分</span>
+      </div>
+    </div>
+    <div class="stamp-wrap">
+      <div class="rank-stamp" id="rank-stamp">特級雙面金黃王</div>
+    </div>
+    <div class="metrics-list" id="metrics-list"></div>
+    <div class="review-text" id="review-text"></div>
+    <div class="review-actions">
+      <button class="next-btn secondary" id="btn-continue">繼續調整料理</button>
+      <button class="next-btn" id="btn-next">製作下一份 ➔</button>
+    </div>
+  </div>
+
+  <div class="step-toast">
+    <div class="step-title" id="step-title">自由料理台・不規則原切生雞排</div>
+    <div class="step-desc" id="step-desc">請參考左上角「客戶點餐單」製作！下鍋後可用油炸夾挑翻、甩動或雙擊雞排進行空中拋翻。</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================
+    // 1. Web Audio API 擬真物理音效（新增空中呼嘯、水花濺起與黃金時機音效）
+    // =========================================================
+    class FoleySoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.sizzleSrc = null;
+        this.sizzleGain = null;
+        this.sizzleFilter = null;
+      }
+      init() {
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      toggle() {
+        this.enabled = !this.enabled;
+        if (!this.enabled && this.sizzleGain) {
+          this.sizzleGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+        }
+        return this.enabled;
+      }
+      playMeatPound() {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(115 + Math.random() * 18, t);
+        osc.frequency.exponentialRampToValueAtTime(34, t + 0.14);
+        g.gain.setValueAtTime(0.5, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.17);
+      }
+      playLiquidDip() {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(240, t);
+        osc.frequency.exponentialRampToValueAtTime(480, t + 0.12);
+        g.gain.setValueAtTime(0.22, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.15);
+      }
+      playAirWhoosh(isTrick = false) {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const len = Math.floor(this.ctx.sampleRate * 0.24);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI) * 0.45;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.setValueAtTime(380, t);
+        f.frequency.exponentialRampToValueAtTime(isTrick ? 1450 : 980, t + 0.22);
+        f.Q.value = 1.6;
+        src.connect(f);
+        f.connect(this.ctx.destination);
+        src.start();
+      }
+      playGoldenFlipChime() {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        [659.25, 987.77].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t + i * 0.055);
+          g.gain.setValueAtTime(0.16, t + i * 0.055);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.28 + i * 0.055);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(t + i * 0.055);
+          osc.stop(t + 0.3 + i * 0.055);
+        });
+      }
+      playOilSplashdown() {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const len = Math.floor(this.ctx.sampleRate * 0.22);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35)) * 0.55;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = 1250;
+        src.connect(f);
+        f.connect(this.ctx.destination);
+        src.start();
+        this.boostOilSizzle();
+      }
+      playBrushStroke() {
+        if (!this.enabled) return;
+        this.init();
+        const len = Math.floor(this.ctx.sampleRate * 0.08);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI) * 0.22;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = 950;
+        src.connect(f);
+        f.connect(this.ctx.destination);
+        src.start();
+      }
+      playFlourRub() {
+        if (!this.enabled) return;
+        this.init();
+        const len = Math.floor(this.ctx.sampleRate * 0.09);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI) * 0.26;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = 1550;
+        src.connect(f);
+        f.connect(this.ctx.destination);
+        src.start();
+      }
+      startOilSizzle() {
+        if (!this.enabled) return;
+        this.init();
+        if (this.sizzleSrc) return;
+        const len = this.ctx.sampleRate * 3;
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          const base = (Math.random() * 2 - 1) * 0.34;
+          const pop = Math.random() > 0.993 ? (Math.random() * 2 - 1) * 3.0 : 0;
+          d[i] = base + pop;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 2400;
+        filter.Q.value = 0.85;
+
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.001;
+        gain.gain.setTargetAtTime(0.3, this.ctx.currentTime, 0.18);
+
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start();
+
+        this.sizzleSrc = src;
+        this.sizzleFilter = filter;
+        this.sizzleGain = gain;
+      }
+      updateOilSizzleTone(cookRatio) {
+        if (!this.sizzleFilter || !this.enabled) return;
+        this.sizzleFilter.frequency.setTargetAtTime(1900 + cookRatio * 1700, this.ctx.currentTime, 0.2);
+      }
+      boostOilSizzle() {
+        if (!this.enabled || !this.sizzleGain) return;
+        const t = this.ctx.currentTime;
+        this.sizzleGain.gain.cancelScheduledValues(t);
+        this.sizzleGain.gain.setValueAtTime(0.5, t);
+        this.sizzleGain.gain.setTargetAtTime(0.28, t + 0.08, 0.25);
+      }
+      stopOilSizzle() {
+        if (!this.sizzleSrc) return;
+        const src = this.sizzleSrc;
+        const gain = this.sizzleGain;
+        gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+        setTimeout(() => { try { src.stop(); src.disconnect(); } catch (e) {} }, 320);
+        this.sizzleSrc = null;
+        this.sizzleGain = null;
+      }
+      playMetalClink(pitch = 440) {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(pitch, t);
+        osc.frequency.exponentialRampToValueAtTime(pitch * 0.42, t + 0.11);
+        g.gain.setValueAtTime(0.16, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.13);
+      }
+      playShaker() {
+        if (!this.enabled) return;
+        this.init();
+        const len = Math.floor(this.ctx.sampleRate * 0.07);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * (1 - i / len) * 0.32;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'highpass';
+        f.frequency.value = 3400;
+        src.connect(f);
+        f.connect(this.ctx.destination);
+        src.start();
+      }
+      playChopAndCrunch() {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(160, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.13);
+        g.gain.setValueAtTime(0.52, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.16);
+        this.playBiteCrunch(0.16, 0.32);
+      }
+      playBiteCrunch(dur = 0.36, vol = 0.52) {
+        if (!this.enabled) return;
+        this.init();
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          const env = Math.sin((i / len) * Math.PI);
+          const crack = Math.random() > 0.76 ? 1.0 : 0.22;
+          d[i] = (Math.random() * 2 - 1) * env * crack;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const f = this.ctx.createBiquadFilter();
+        f.type = 'highpass';
+        f.frequency.value = 1150;
+        const g = this.ctx.createGain();
+        g.gain.value = vol;
+        src.connect(f);
+        f.connect(g);
+        g.connect(this.ctx.destination);
+        src.start();
+      }
+      playScoreTick(pitch = 520) {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(pitch, t);
+        g.gain.setValueAtTime(0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.05);
+      }
+      playStampSlam() {
+        if (!this.enabled) return;
+        this.init();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(140, t);
+        osc.frequency.exponentialRampToValueAtTime(38, t + 0.25);
+        g.gain.setValueAtTime(0.55, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+          const o2 = this.ctx.createOscillator();
+          const g2 = this.ctx.createGain();
+          o2.type = 'sine';
+          o2.frequency.setValueAtTime(freq, t + 0.04 + i * 0.03);
+          g2.gain.setValueAtTime(0.11, t + 0.04 + i * 0.03);
+          g2.gain.exponentialRampToValueAtTime(0.001, t + 0.45 + i * 0.03);
+          o2.connect(g2);
+          g2.connect(this.ctx.destination);
+          o2.start(t + 0.04 + i * 0.03);
+          o2.stop(t + 0.48 + i * 0.03);
+        });
+      }
+    }
+    const audio = new FoleySoundEngine();
+
+    // =========================================================
+    // 2. Three.js 場景、燈光與鏡頭聚焦系統
+    // =========================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f0906);
+    scene.fog = new THREE.FogExp2(0x0f0906, 0.017);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    const camGoalPos = new THREE.Vector3(-4.8, 5.4, 5.9);
+    const camGoalTarget = new THREE.Vector3(-4.8, 1.15, 0.35);
+    camera.position.copy(camGoalPos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(camGoalTarget);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.mouseButtons = {
+      LEFT: null,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.ROTATE
+    };
+    controls.maxPolarAngle = Math.PI * 0.48;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 22;
+
+    let autoCameraActive = true;
+    controls.addEventListener('start', () => {
+      autoCameraActive = false;
+    });
+
+    function focusOnPoint(pt) {
+      camGoalTarget.set(pt.x, Math.max(1.15, pt.y), pt.z);
+      camGoalPos.set(pt.x, pt.y + 4.1, pt.z + 5.3);
+      autoCameraActive = true;
+    }
+
+    scene.add(new THREE.HemisphereLight(0xffe7c7, 0x26150a, 0.72));
+
+    const mainSpot = new THREE.SpotLight(0xffd699, 165);
+    mainSpot.position.set(0.6, 12.0, 6.2);
+    mainSpot.angle = Math.PI / 2.4;
+    mainSpot.penumbra = 0.65;
+    mainSpot.castShadow = true;
+    mainSpot.shadow.mapSize.set(2048, 2048);
+    mainSpot.shadow.bias = -0.00035;
+    scene.add(mainSpot);
+
+    const fryerAmberLight = new THREE.PointLight(0xff7700, 12, 8.0);
+    fryerAmberLight.position.set(0.65, 2.45, -0.05);
+    scene.add(fryerAmberLight);
+
+    [-6.6, 7.2].forEach((lx) => {
+      const l = new THREE.PointLight(0xff4d1a, 6.5, 10);
+      l.position.set(lx, 4.3, -1.8);
+      scene.add(l);
+    });
+
+    // =========================================================
+    // 3. 服貼在物體表面的 3D 模切貼紙與真中空碗盆生成器
+    // =========================================================
+    const allStickers = [];
+    let stickersVisible = true;
+
+    function drawRoundRectPath(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function createStickerTexture(title, subtitle = '', accentColor = '#d62828', bgTint = '#fffdf8') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = subtitle ? 200 : 148;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      drawRoundRectPath(ctx, 8, 8, w - 16, h - 16, 28);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+
+      drawRoundRectPath(ctx, 18, 18, w - 36, h - 36, 20);
+      ctx.fillStyle = bgTint;
+      ctx.fill();
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 7;
+      ctx.stroke();
+
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(28, 26, w - 56, 10);
+
+      ctx.fillStyle = '#1f140d';
+      ctx.font = '900 54px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(title, w / 2, subtitle ? h * 0.45 : h * 0.56);
+
+      if (subtitle) {
+        ctx.fillStyle = accentColor;
+        ctx.font = 'bold 28px "Microsoft JhengHei", sans-serif';
+        ctx.fillText(subtitle, w / 2, h * 0.77);
+      }
+
+      const gloss = ctx.createLinearGradient(0, 0, w, h);
+      gloss.addColorStop(0, 'rgba(255,255,255,0.28)');
+      gloss.addColorStop(0.5, 'rgba(255,255,255,0)');
+      gloss.addColorStop(1, 'rgba(0,0,0,0.05)');
+      drawRoundRectPath(ctx, 18, 18, w - 36, h - 36, 20);
+      ctx.fillStyle = gloss;
+      ctx.fill();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.anisotropy = 4;
+      return { tex, aspect: w / h };
+    }
+
+    function attachFlatSticker(parentObj, {
+      title, subtitle = '', accentColor = '#d62828',
+      width = 0.72, pos = [0, 0, 0], rot = [-Math.PI / 2, 0, 0]
+    }) {
+      const { tex, aspect } = createStickerTexture(title, subtitle, accentColor);
+      const geo = new THREE.PlaneGeometry(width, width / aspect);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        roughness: 0.32,
+        metalness: 0.04,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.rotation.set(rot[0], rot[1], rot[2]);
+      parentObj.add(mesh);
+      allStickers.push(mesh);
+      return mesh;
+    }
+
+    function attachCurvedSticker(parentObj, {
+      title, subtitle = '', accentColor = '#d62828',
+      radiusTop = 0.21, radiusBottom = 0.21, height = 0.22,
+      arcAngle = Math.PI * 0.72, pos = [0, 0, 0], rotY = 0
+    }) {
+      const { tex } = createStickerTexture(title, subtitle, accentColor);
+      const thetaStart = -arcAngle / 2;
+      const geo = new THREE.CylinderGeometry(
+        radiusTop + 0.005,
+        radiusBottom + 0.005,
+        height,
+        24,
+        1,
+        true,
+        thetaStart,
+        arcAngle
+      );
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        roughness: 0.32,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.rotation.y = rotY;
+      parentObj.add(mesh);
+      allStickers.push(mesh);
+      return mesh;
+    }
+
+    function createHollowSteelBowl(rTop, rBot, height, wallThick, material) {
+      const pts = [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(rBot, 0),
+        new THREE.Vector2(rTop, height),
+        new THREE.Vector2(rTop - wallThick, height),
+        new THREE.Vector2(rBot - wallThick * 0.85, wallThick),
+        new THREE.Vector2(0, wallThick)
+      ];
+      const geo = new THREE.LatheGeometry(pts, 36);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    }
+
+    // =========================================================
+    // 4. 高解析度 PBR 紋理 + Sobel 法線貼圖 + 蛋液質感貼圖
+    // =========================================================
+    function heightCanvasToNormalTexture(heightCanvas, strength = 2.5) {
+      const w = heightCanvas.width;
+      const h = heightCanvas.height;
+      const srcData = heightCanvas.getContext('2d').getImageData(0, 0, w, h).data;
+
+      const normCanvas = document.createElement('canvas');
+      normCanvas.width = w;
+      normCanvas.height = h;
+      const dstCtx = normCanvas.getContext('2d');
+      const dstImg = dstCtx.createImageData(w, h);
+      const dst = dstImg.data;
+
+      const getH = (x, y) => {
+        const cx = (x + w) % w;
+        const cy = (y + h) % h;
+        return srcData[(cy * w + cx) * 4] / 255.0;
+      };
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const tl = getH(x - 1, y - 1), t = getH(x, y - 1), tr = getH(x + 1, y - 1);
+          const l  = getH(x - 1, y),                         r  = getH(x + 1, y);
+          const bl = getH(x - 1, y + 1), b = getH(x, y + 1), br = getH(x + 1, y + 1);
+
+          const dX = (tr + 2 * r + br) - (tl + 2 * l + bl);
+          const dY = (bl + 2 * b + br) - (tl + 2 * t + tr);
+          let nx = -dX * strength, ny = -dY * strength, nz = 1.0;
+          const invLen = 1.0 / Math.hypot(nx, ny, nz);
+          nx *= invLen; ny *= invLen; nz *= invLen;
+
+          const idx = (y * w + x) * 4;
+          dst[idx]     = (nx * 0.5 + 0.5) * 255;
+          dst[idx + 1] = (ny * 0.5 + 0.5) * 255;
+          dst[idx + 2] = (nz * 0.5 + 0.5) * 255;
+          dst[idx + 3] = 255;
+        }
+      }
+      dstCtx.putImageData(dstImg, 0, 0);
+      const tex = new THREE.CanvasTexture(normCanvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createRichTextures() {
+      const steelC = document.createElement('canvas');
+      steelC.width = 512; steelC.height = 512;
+      const sCtx = steelC.getContext('2d');
+      sCtx.fillStyle = '#b9c0c7';
+      sCtx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 3200; i++) {
+        const y = Math.random() * 512;
+        const v = 165 + Math.floor(Math.random() * 52);
+        sCtx.fillStyle = `rgba(${v},${v+3},${v+7},0.22)`;
+        sCtx.fillRect(0, y, 512, 1 + Math.random() * 1.4);
+      }
+      const steelTex = new THREE.CanvasTexture(steelC);
+      steelTex.wrapS = steelTex.wrapT = THREE.RepeatWrapping;
+      const steelNormal = heightCanvasToNormalTexture(steelC, 1.2);
+
+      const eggC = document.createElement('canvas');
+      eggC.width = 512; eggC.height = 512;
+      const eCtx = eggC.getContext('2d');
+      const eggGrad = eCtx.createRadialGradient(256, 256, 20, 256, 256, 256);
+      eggGrad.addColorStop(0, '#ffbe2e');
+      eggGrad.addColorStop(0.65, '#f5a614');
+      eggGrad.addColorStop(1, '#d98407');
+      eCtx.fillStyle = eggGrad;
+      eCtx.fillRect(0, 0, 512, 512);
+
+      for (let i = 0; i < 42; i++) {
+        eCtx.strokeStyle = i % 2 === 0 ? 'rgba(255, 232, 133, 0.42)' : 'rgba(224, 118, 8, 0.35)';
+        eCtx.lineWidth = 4 + Math.random() * 9;
+        eCtx.beginPath();
+        const r = 25 + Math.random() * 195;
+        const a0 = Math.random() * Math.PI * 2;
+        eCtx.arc(256 + (Math.random() - 0.5) * 35, 256 + (Math.random() - 0.5) * 35, r, a0, a0 + 1.1 + Math.random() * 1.8);
+        eCtx.stroke();
+      }
+      for (let i = 0; i < 95; i++) {
+        const bx = 50 + Math.random() * 412;
+        const by = 50 + Math.random() * 412;
+        if (Math.hypot(bx - 256, by - 256) < 225) {
+          eCtx.fillStyle = 'rgba(255, 250, 215, 0.65)';
+          eCtx.beginPath();
+          eCtx.arc(bx, by, 1.5 + Math.random() * 3.2, 0, Math.PI * 2);
+          eCtx.fill();
+        }
+      }
+      const eggLiquidTex = new THREE.CanvasTexture(eggC);
+
+      const marC = document.createElement('canvas');
+      marC.width = 256; marC.height = 256;
+      const mCtx = marC.getContext('2d');
+      mCtx.fillStyle = '#3b1505';
+      mCtx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 140; i++) {
+        const gx = 24 + Math.random() * 208;
+        const gy = 24 + Math.random() * 208;
+        if (Math.hypot(gx - 128, gy - 128) < 105) {
+          mCtx.fillStyle = Math.random() > 0.3 ? 'rgba(245, 214, 145, 0.72)' : 'rgba(185, 55, 25, 0.65)';
+          mCtx.fillRect(gx, gy, 3 + Math.random() * 4, 2 + Math.random() * 3);
+        }
+      }
+      const marinadeTex = new THREE.CanvasTexture(marC);
+
+      function makeChickenFaceCanvas() {
+        const c = document.createElement('canvas');
+        c.width = 1024; c.height = 1024;
+        const ctx = c.getContext('2d');
+        return { canvas: c, ctx, tex: new THREE.CanvasTexture(c) };
+      }
+      const topFace = makeChickenFaceCanvas();
+      const botFace = makeChickenFaceCanvas();
+
+      function paintRawMusclePattern(ctx) {
+        ctx.globalAlpha = 1;
+        const baseGrad = ctx.createRadialGradient(512, 512, 60, 512, 512, 540);
+        baseGrad.addColorStop(0, '#ee9688');
+        baseGrad.addColorStop(0.7, '#e38174');
+        baseGrad.addColorStop(1, '#d46c60');
+        ctx.fillStyle = baseGrad;
+        ctx.fillRect(0, 0, 1024, 1024);
+
+        for (let i = 0; i < 3400; i++) {
+          const x = Math.random() * 1024;
+          const y = Math.random() * 1024;
+          ctx.strokeStyle = Math.random() > 0.42 ? 'rgba(196, 84, 72, 0.28)' : 'rgba(255, 214, 205, 0.26)';
+          ctx.lineWidth = 1.4 + Math.random() * 2.4;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.bezierCurveTo(x + 42, y + 12, x + 84, y - 6, x + 130, y + 8);
+          ctx.stroke();
+        }
+        for (let i = 0; i < 75; i++) {
+          ctx.strokeStyle = 'rgba(255, 248, 245, 0.52)';
+          ctx.lineWidth = 1.6 + Math.random() * 3.0;
+          ctx.beginPath();
+          let sx = Math.random() * 1024, sy = Math.random() * 1024;
+          ctx.moveTo(sx, sy);
+          for (let k = 0; k < 5; k++) {
+            sx += (Math.random() - 0.3) * 68;
+            sy += (Math.random() - 0.5) * 58;
+            ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+        }
+      }
+      paintRawMusclePattern(topFace.ctx);
+      paintRawMusclePattern(botFace.ctx);
+      topFace.tex.needsUpdate = true;
+      botFace.tex.needsUpdate = true;
+
+      const crustHeightC = document.createElement('canvas');
+      crustHeightC.width = 1024; crustHeightC.height = 1024;
+      const chCtx = crustHeightC.getContext('2d');
+      chCtx.fillStyle = '#787878';
+      chCtx.fillRect(0, 0, 1024, 1024);
+      for (let i = 0; i < 22000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        const r = 1.6 + Math.random() * 6.8;
+        const v = Math.random() > 0.32 ? 175 + Math.random() * 80 : 30 + Math.random() * 55;
+        chCtx.fillStyle = `rgb(${v},${v},${v})`;
+        chCtx.beginPath();
+        chCtx.arc(x, y, r, 0, Math.PI * 2);
+        chCtx.fill();
+      }
+      const crustNormalTex = heightCanvasToNormalTexture(crustHeightC, 3.6);
+
+      const friedColorC = document.createElement('canvas');
+      friedColorC.width = 1024; friedColorC.height = 1024;
+      const fcCtx = friedColorC.getContext('2d');
+      fcCtx.fillStyle = '#da7f17';
+      fcCtx.fillRect(0, 0, 1024, 1024);
+      const goldenPalette = ['#f7be52', '#e3891b', '#c7640b', '#9e4305', '#fad478', '#b04f07'];
+      for (let i = 0; i < 18000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        const rad = 1.8 + Math.random() * 7.8;
+        fcCtx.fillStyle = goldenPalette[Math.floor(Math.random() * goldenPalette.length)];
+        fcCtx.globalAlpha = 0.35 + Math.random() * 0.55;
+        fcCtx.beginPath();
+        fcCtx.arc(x, y, rad, 0, Math.PI * 2);
+        fcCtx.fill();
+      }
+      fcCtx.globalAlpha = 1;
+
+      const boardC = document.createElement('canvas');
+      boardC.width = 512; boardC.height = 512;
+      const bCtx = boardC.getContext('2d');
+      bCtx.fillStyle = '#cf975e';
+      bCtx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 500; i++) {
+        bCtx.fillStyle = i % 2 === 0 ? 'rgba(160, 105, 52, 0.16)' : 'rgba(235, 192, 138, 0.14)';
+        bCtx.fillRect(0, Math.random() * 512, 512, 2 + Math.random() * 6);
+      }
+      bCtx.strokeStyle = 'rgba(98, 58, 24, 0.34)';
+      for (let i = 0; i < 110; i++) {
+        bCtx.lineWidth = 0.8 + Math.random() * 1.4;
+        const y = 65 + Math.random() * 380;
+        bCtx.beginPath();
+        bCtx.moveTo(85 + Math.random() * 60, y);
+        bCtx.lineTo(370 + Math.random() * 70, y + (Math.random() - 0.5) * 16);
+        bCtx.stroke();
+      }
+      const boardTex = new THREE.CanvasTexture(boardC);
+      const boardNormal = heightCanvasToNormalTexture(boardC, 2.2);
+
+      const tileC = document.createElement('canvas');
+      tileC.width = 512; tileC.height = 512;
+      const tCtx = tileC.getContext('2d');
+      tCtx.fillStyle = '#241c17';
+      tCtx.fillRect(0, 0, 512, 512);
+      const cols = 4, rows = 8;
+      const tw = 512 / cols, th = 512 / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const off = (r % 2) * (tw * 0.5);
+          const v = 44 + Math.floor(Math.random() * 16);
+          tCtx.fillStyle = `rgb(${v+10},${v+4},${v})`;
+          tCtx.fillRect((c * tw + off) % 512 + 3, r * th + 3, tw - 6, th - 6);
+        }
+      }
+      const tileTex = new THREE.CanvasTexture(tileC);
+      tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+      tileTex.repeat.set(6, 2);
+      const tileNormal = heightCanvasToNormalTexture(tileC, 3.0);
+      tileNormal.repeat.set(6, 2);
+
+      const bagC = document.createElement('canvas');
+      bagC.width = 512; bagC.height = 512;
+      const bgCtx = bagC.getContext('2d');
+      bgCtx.fillStyle = '#f5ebd8';
+      bgCtx.fillRect(0, 0, 512, 512);
+      bgCtx.fillStyle = '#cf2424';
+      bgCtx.fillRect(0, 28, 512, 20);
+      bgCtx.fillRect(0, 456, 512, 20);
+      bgCtx.fillStyle = '#cf2424';
+      bgCtx.font = 'bold 46px "Microsoft JhengHei", sans-serif';
+      bgCtx.textAlign = 'center';
+      bgCtx.fillText('台灣夜市正宗', 256, 175);
+      bgCtx.font = 'bold 68px "Microsoft JhengHei", sans-serif';
+      bgCtx.fillText('豪大香雞排', 256, 265);
+      bgCtx.font = 'bold 26px "Microsoft JhengHei", sans-serif';
+      bgCtx.fillStyle = '#7a2525';
+      bgCtx.fillText('★ 雙面金黃・現點現炸 ★', 256, 335);
+      const paperBagTex = new THREE.CanvasTexture(bagC);
+
+      const signC = document.createElement('canvas');
+      signC.width = 1024; signC.height = 260;
+      const sgCtx = signC.getContext('2d');
+      sgCtx.fillStyle = '#180905';
+      sgCtx.fillRect(0, 0, 1024, 260);
+      sgCtx.strokeStyle = '#ff5722';
+      sgCtx.lineWidth = 10;
+      sgCtx.strokeRect(14, 14, 996, 232);
+      sgCtx.shadowColor = '#ff7300';
+      sgCtx.shadowBlur = 28;
+      sgCtx.fillStyle = '#ffd166';
+      sgCtx.font = 'bold 88px "Microsoft JhengHei", sans-serif';
+      sgCtx.textAlign = 'center';
+      sgCtx.fillText('台灣夜市現炸大雞排', 512, 138);
+      sgCtx.font = 'bold 32px "Microsoft JhengHei", sans-serif';
+      sgCtx.fillStyle = '#ff944d';
+      sgCtx.fillText('空中拋翻特技・客製點餐・加大型油鍋', 512, 202);
+      const neonSignTex = new THREE.CanvasTexture(signC);
+
+      return {
+        steelTex, steelNormal,
+        eggLiquidTex, marinadeTex,
+        topFace, botFace, paintRawMusclePattern,
+        crustNormalTex, friedColorC,
+        boardTex, boardNormal,
+        tileTex, tileNormal,
+        paperBagTex, neonSignTex
+      };
+    }
+
+    const TEX = createRichTextures();
+
+    // =========================================================
+    // 5. 夜市攤車、油炸夾、加大型油炸鍋與表面貼紙佈局
+    // =========================================================
+    const steelMat = new THREE.MeshStandardMaterial({
+      map: TEX.steelTex,
+      normalMap: TEX.steelNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      color: 0xd4dae0,
+      metalness: 0.78,
+      roughness: 0.26
+    });
+
+    const stallGroup = new THREE.Group();
+    scene.add(stallGroup);
+
+    const counterTop = new THREE.Mesh(new THREE.BoxGeometry(20.6, 0.36, 6.6), steelMat);
+    counterTop.position.set(0.1, 0.82, 0);
+    counterTop.receiveShadow = true;
+    stallGroup.add(counterTop);
+
+    const counterBase = new THREE.Mesh(
+      new THREE.BoxGeometry(20.2, 2.2, 6.2),
+      new THREE.MeshStandardMaterial({ color: 0x331e11, roughness: 0.75 })
+    );
+    counterBase.position.set(0.1, -0.45, 0);
+    stallGroup.add(counterBase);
+
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(22.5, 8.0, 0.3),
+      new THREE.MeshStandardMaterial({ map: TEX.tileTex, normalMap: TEX.tileNormal, roughness: 0.42 })
+    );
+    backWall.position.set(0.1, 3.3, -3.9);
+    backWall.receiveShadow = true;
+    stallGroup.add(backWall);
+
+    const neonSign = new THREE.Mesh(
+      new THREE.BoxGeometry(8.2, 1.9, 0.24),
+      new THREE.MeshBasicMaterial({ map: TEX.neonSignTex })
+    );
+    neonSign.position.set(0.1, 4.9, -3.65);
+    stallGroup.add(neonSign);
+
+    [-6.6, 7.2].forEach((lx) => {
+      const lantern = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 20, 16),
+        new THREE.MeshStandardMaterial({ color: 0xd9261c, emissive: 0x8f150c, roughness: 0.45 })
+      );
+      lantern.scale.set(0.95, 1.25, 0.95);
+      lantern.position.set(lx, 4.5, -2.9);
+      stallGroup.add(lantern);
+    });
+
+    // --- 【工作站 1：x = -6.75】備料砧板 + 嫩肉槌 + 真中空蒜香醃料碗 ---
+    const prepBoardPos = new THREE.Vector3(-6.75, 1.03, 0.45);
+    const prepBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(2.35, 0.14, 2.85),
+      new THREE.MeshStandardMaterial({ map: TEX.boardTex, normalMap: TEX.boardNormal, roughness: 0.65 })
+    );
+    prepBoard.position.copy(prepBoardPos);
+    prepBoard.receiveShadow = true;
+    prepBoard.castShadow = true;
+    stallGroup.add(prepBoard);
+    attachFlatSticker(prepBoard, {
+      title: '備料砧板',
+      subtitle: '拍打斷筋區',
+      accentColor: '#b5651d',
+      width: 0.68,
+      pos: [-0.72, 0.072, -1.16],
+      rot: [-Math.PI / 2, 0, -0.06]
+    });
+
+    const malletHome = new THREE.Vector3(-7.55, 1.18, -1.45);
+    const malletGroup = new THREE.Group();
+    malletGroup.position.copy(malletHome);
+    malletGroup.rotation.set(0, 0.4, Math.PI / 2);
+
+    const malletHead = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.56, 20), steelMat);
+    malletHead.rotation.z = Math.PI / 2;
+    malletHead.castShadow = true;
+    attachCurvedSticker(malletHead, {
+      title: '嫩肉槌',
+      subtitle: '敲打斷筋',
+      accentColor: '#d97706',
+      radiusTop: 0.22,
+      radiusBottom: 0.22,
+      height: 0.26,
+      arcAngle: Math.PI * 0.85,
+      pos: [0, 0, 0]
+    });
+
+    const malletHandle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.08, 1.15, 14),
+      new THREE.MeshStandardMaterial({ color: 0x5c3317, roughness: 0.55 })
+    );
+    malletHandle.position.set(0, -0.55, 0);
+    const malletHit = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.7, 0.95), new THREE.MeshBasicMaterial({ visible: false }));
+    malletHit.position.set(0, -0.35, 0);
+    malletGroup.add(malletHead, malletHandle, malletHit);
+    scene.add(malletGroup);
+
+    const marinadeBowlGroup = new THREE.Group();
+    marinadeBowlGroup.position.set(-5.95, 1.0, -1.5);
+    const marinadeBowl = createHollowSteelBowl(0.40, 0.28, 0.30, 0.032, steelMat);
+    const marinadeLiquid = new THREE.Mesh(
+      new THREE.CircleGeometry(0.355, 28),
+      new THREE.MeshStandardMaterial({
+        map: TEX.marinadeTex,
+        color: 0xffffff,
+        roughness: 0.08,
+        metalness: 0.08
+      })
+    );
+    marinadeLiquid.rotation.x = -Math.PI / 2;
+    marinadeLiquid.position.y = 0.23;
+    marinadeBowlGroup.add(marinadeBowl, marinadeLiquid);
+    stallGroup.add(marinadeBowlGroup);
+    attachCurvedSticker(marinadeBowlGroup, {
+      title: '蒜香醃料',
+      subtitle: '刷醬入味',
+      accentColor: '#9a3412',
+      radiusTop: 0.39,
+      radiusBottom: 0.29,
+      height: 0.22,
+      arcAngle: Math.PI * 0.68,
+      pos: [0, 0.15, 0]
+    });
+
+    function createBastingBrush(bristleColor, homePos, title) {
+      const g = new THREE.Group();
+      g.position.copy(homePos);
+      g.rotation.set(0.35, 0, 0.2);
+
+      const handle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.042, 0.056, 0.85, 14),
+        new THREE.MeshStandardMaterial({ color: 0xc98a4b, roughness: 0.55 })
+      );
+      handle.position.y = 0.42;
+      const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.16, 14), steelMat);
+      ferrule.position.y = 0.03;
+      const bristles = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.24, 0.065),
+        new THREE.MeshStandardMaterial({ color: bristleColor, roughness: 0.35 })
+      );
+      bristles.position.y = -0.13;
+      attachFlatSticker(g, {
+        title,
+        subtitle: '',
+        accentColor: '#b45309',
+        width: 0.28,
+        pos: [0, 0.08, 0.068],
+        rot: [0, 0, 0]
+      });
+
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.35, 10), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.y = 0.25;
+      g.add(handle, ferrule, bristles, hit);
+      scene.add(g);
+      return { group: g, homePos: homePos.clone(), hitMesh: hit };
+    }
+
+    const marinadeBrush = createBastingBrush(0x3b1706, new THREE.Vector3(-5.95, 1.38, -1.5), '醃料刷');
+
+    // --- 【工作站 2：x = -4.85 & x = -2.95】真中空黃金全蛋液盆 & 粗顆粒地瓜粉盤 ---
+    const eggBowlPos = new THREE.Vector3(-4.85, 1.0, 0.45);
+    const eggBowlGroup = new THREE.Group();
+    eggBowlGroup.position.copy(eggBowlPos);
+    const eggPan = createHollowSteelBowl(0.88, 0.68, 0.34, 0.045, steelMat);
+    const eggLiquid = new THREE.Mesh(
+      new THREE.CircleGeometry(0.805, 36),
+      new THREE.MeshStandardMaterial({
+        map: TEX.eggLiquidTex,
+        color: 0xffffff,
+        emissive: 0x331d00,
+        emissiveIntensity: 0.28,
+        roughness: 0.07,
+        metalness: 0.05
+      })
+    );
+    eggLiquid.rotation.x = -Math.PI / 2;
+    eggLiquid.position.y = 0.265;
+    eggBowlGroup.add(eggPan, eggLiquid);
+    stallGroup.add(eggBowlGroup);
+    attachCurvedSticker(eggBowlGroup, {
+      title: '黃金全蛋液',
+      subtitle: '沾蛋液鎖汁',
+      accentColor: '#d97706',
+      radiusTop: 0.86,
+      radiusBottom: 0.69,
+      height: 0.26,
+      arcAngle: Math.PI * 0.44,
+      pos: [0, 0.17, 0]
+    });
+
+    const flourPanPos = new THREE.Vector3(-2.95, 1.02, 0.45);
+    const flourStation = new THREE.Group();
+    flourStation.position.copy(flourPanPos);
+    stallGroup.add(flourStation);
+
+    const panBot = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.08, 2.85), steelMat);
+    panBot.receiveShadow = true;
+    flourStation.add(panBot);
+    [
+      [0, 0.14, 1.40, 2.12, 0.28, 0.08],
+      [0, 0.14, -1.40, 2.12, 0.28, 0.08],
+      [1.02, 0.14, 0, 0.08, 0.28, 2.85],
+      [-1.02, 0.14, 0, 0.08, 0.28, 2.85]
+    ].forEach(([x, y, z, w, h, d]) => {
+      const wMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steelMat);
+      wMesh.position.set(x, y, z);
+      wMesh.castShadow = true;
+      wMesh.receiveShadow = true;
+      flourStation.add(wMesh);
+    });
+    attachFlatSticker(flourStation, {
+      title: '粗顆粒地瓜粉',
+      subtitle: '摩擦裹脆鱗',
+      accentColor: '#b45309',
+      width: 0.78,
+      pos: [0, 0.14, 1.445],
+      rot: [0, 0, 0]
+    });
+
+    const flourBedGeo = new THREE.PlaneGeometry(1.94, 2.72, 34, 42);
+    flourBedGeo.rotateX(-Math.PI / 2);
+    const fbPos = flourBedGeo.attributes.position;
+    for (let i = 0; i < fbPos.count; i++) {
+      const fx = fbPos.getX(i), fz = fbPos.getZ(i);
+      fbPos.setY(i, 0.13 + Math.sin(fx * 3.8) * 0.03 + Math.cos(fz * 4.5) * 0.035);
+    }
+    flourBedGeo.computeVertexNormals();
+    const flourBedMesh = new THREE.Mesh(
+      flourBedGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0xfaf2e4,
+        roughness: 0.96,
+        normalMap: TEX.crustNormalTex,
+        normalScale: new THREE.Vector2(0.45, 0.45)
+      })
+    );
+    flourBedMesh.receiveShadow = true;
+    flourStation.add(flourBedMesh);
+
+    // --- 【新增互動工具：不鏽鋼油炸夾（Tongs）】放在油炸鍋左側 (x = -1.48, z = 1.35) ---
+    const tongsHome = new THREE.Vector3(-1.48, 1.12, 1.48);
+    const tongsGroup = new THREE.Group();
+    tongsGroup.position.copy(tongsHome);
+    tongsGroup.rotation.set(0.08, 0.25, 0);
+
+    const tongsTopArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.025, 1.48),
+      steelMat
+    );
+    tongsTopArm.position.set(0, 0.07, 0);
+    tongsTopArm.rotation.x = 0.08;
+    tongsTopArm.castShadow = true;
+
+    const tongsBotArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.025, 1.48),
+      steelMat
+    );
+    tongsBotArm.position.set(0, -0.04, 0);
+    tongsBotArm.rotation.x = -0.06;
+    tongsBotArm.castShadow = true;
+
+    const tongsPivot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4 })
+    );
+    tongsPivot.rotation.z = Math.PI / 2;
+    tongsPivot.position.set(0, 0.02, 0.72);
+
+    attachFlatSticker(tongsTopArm, {
+      title: '不鏽鋼油炸夾',
+      subtitle: '挑起空中翻面',
+      accentColor: '#ea580c',
+      width: 0.56,
+      pos: [0, 0.016, 0.18],
+      rot: [-Math.PI / 2, 0, Math.PI / 2]
+    });
+
+    const tongsHit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.75, 0.85, 1.85),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    tongsHit.position.set(0, 0.12, 0);
+    tongsGroup.add(tongsTopArm, tongsBotArm, tongsPivot, tongsHit);
+    scene.add(tongsGroup);
+
+    // --- 【工作站 3：x = 0.85】加大型 180°C 商用油炸鍋 + 寬敞編織金屬絲炸籃 ---
+    const fryerPos = new THREE.Vector3(0.85, 1.0, -0.05);
+    const fryerStation = new THREE.Group();
+    fryerStation.position.copy(fryerPos);
+    stallGroup.add(fryerStation);
+
+    const vatW = 3.70, vatD = 4.10, vatH = 1.52, vatT = 0.15;
+    [
+      [0, vatH / 2, vatD / 2, vatW + vatT, vatH, vatT],
+      [0, vatH / 2, -vatD / 2, vatW + vatT, vatH, vatT],
+      [vatW / 2, vatH / 2, 0, vatT, vatH, vatD],
+      [-vatW / 2, vatH / 2, 0, vatT, vatH, vatD]
+    ].forEach(([x, y, z, w, h, d]) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steelMat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      fryerStation.add(m);
+    });
+    attachFlatSticker(fryerStation, {
+      title: '加大型 180°C 油炸鍋',
+      subtitle: '油炸夾挑翻・雙面金黃',
+      accentColor: '#dc2626',
+      width: 1.28,
+      pos: [0, 0.76, vatD / 2 + vatT / 2 + 0.006],
+      rot: [0, 0, 0]
+    });
+
+    const coilMat = new THREE.MeshStandardMaterial({ color: 0x5c3a28, metalness: 0.6, roughness: 0.4, emissive: 0x3b1200 });
+    for (let i = -3; i <= 3; i++) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 3.15, 10), coilMat);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(i * 0.46, 0.35, 0);
+      fryerStation.add(tube);
+    }
+
+    const oilGeo = new THREE.PlaneGeometry(vatW - 0.14, vatD - 0.14, 38, 42);
+    oilGeo.rotateX(-Math.PI / 2);
+    const oilMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe38612,
+      emissive: 0x451800,
+      roughness: 0.1,
+      metalness: 0.05,
+      transmission: 0.42,
+      transparent: true,
+      opacity: 0.9
+    });
+    const oilSurface = new THREE.Mesh(oilGeo, oilMat);
+    oilSurface.position.y = 1.28;
+    fryerStation.add(oilSurface);
+
+    // 油鍋上方 3D 黃金翻面時機指示環（下鍋烹炸時自動浮現）
+    const flipTimerRingGroup = new THREE.Group();
+    flipTimerRingGroup.position.set(fryerPos.x, 3.45, fryerPos.z - 0.85);
+    flipTimerRingGroup.visible = false;
+    scene.add(flipTimerRingGroup);
+
+    const ringBg = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.44, 36),
+      new THREE.MeshBasicMaterial({ color: 0x2b180a, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+    );
+    const ringFillMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+    const ringFill = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.42, 36, 1, 0, 0.01), ringFillMat);
+    ringFill.position.z = 0.005;
+    flipTimerRingGroup.add(ringBg, ringFill);
+
+    // 寬敞編織金屬絲炸籃
+    const basketRestHighPos = new THREE.Vector3(0.85, 3.02, -0.05);
+    const basketFryPos = new THREE.Vector3(0.85, 2.02, -0.05);
+    const basketGroup = new THREE.Group();
+    basketGroup.position.copy(basketRestHighPos);
+    scene.add(basketGroup);
+
+    const bW = 3.10, bH = 0.72, bD = 3.45;
+    const wireMat = new THREE.MeshStandardMaterial({ color: 0xd8dee6, metalness: 0.88, roughness: 0.22 });
+    [bH / 2, -bH / 2].forEach((yOff) => {
+      [
+        [0, yOff, bD / 2, bW, 0.032, 0.032],
+        [0, yOff, -bD / 2, bW, 0.032, 0.032],
+        [bW / 2, yOff, 0, 0.032, 0.032, bD],
+        [-bW / 2, yOff, 0, 0.032, 0.032, bD]
+      ].forEach(([x, y, z, w, h, d]) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wireMat);
+        m.position.set(x, y, z);
+        basketGroup.add(m);
+      });
+    });
+    for (let x = -bW / 2 + 0.2; x <= bW / 2 - 0.18; x += 0.26) {
+      const bw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, bD, 6), wireMat);
+      bw.rotation.x = Math.PI / 2;
+      bw.position.set(x, -bH / 2, 0);
+      basketGroup.add(bw);
+      [bD / 2, -bD / 2].forEach((zs) => {
+        const sw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, bH, 6), wireMat);
+        sw.position.set(x, 0, zs);
+        basketGroup.add(sw);
+      });
+    }
+    for (let z = -bD / 2 + 0.2; z <= bD / 2 - 0.18; z += 0.26) {
+      const bc = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, bW, 6), wireMat);
+      bc.rotation.z = Math.PI / 2;
+      bc.position.set(0, -bH / 2, z);
+      basketGroup.add(bc);
+      [bW / 2, -bW / 2].forEach((xs) => {
+        const sw = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, bH, 6), wireMat);
+        sw.position.set(xs, 0, z);
+        basketGroup.add(sw);
+      });
+    }
+
+    const rodL = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.35, 8), wireMat);
+    rodL.rotation.x = Math.PI / 3.2;
+    rodL.position.set(-0.15, 0.58, bD * 0.5 + 0.42);
+    const rodR = rodL.clone();
+    rodR.position.x = 0.15;
+    const redGrip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.095, 0.11, 0.85, 16),
+      new THREE.MeshStandardMaterial({ color: 0xd92b1c, roughness: 0.38 })
+    );
+    redGrip.rotation.x = Math.PI / 3.2;
+    redGrip.position.set(0, 0.74, bD * 0.5 + 0.70);
+    redGrip.castShadow = true;
+    attachCurvedSticker(redGrip, {
+      title: '炸籃握把',
+      subtitle: '晃動顛鍋拋翻',
+      accentColor: '#b91c1c',
+      radiusTop: 0.102,
+      radiusBottom: 0.108,
+      height: 0.34,
+      arcAngle: Math.PI * 0.9,
+      pos: [0, 0.06, 0]
+    });
+
+    const basketHitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(1.25, 1.0, 1.7),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    basketHitBox.position.set(0, 0.68, bD * 0.5 + 0.65);
+    basketGroup.add(rodL, rodR, redGrip, basketHitBox);
+
+    // --- 【工作站 4：x = 4.45】調味切塊砧板 + 曲面貼紙調味罐 + 配料碗 + 菜刀 ---
+    const mainBoardPos = new THREE.Vector3(4.45, 1.03, 0.45);
+    const mainBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(2.65, 0.14, 3.0),
+      new THREE.MeshStandardMaterial({ map: TEX.boardTex, normalMap: TEX.boardNormal, roughness: 0.66 })
+    );
+    mainBoard.position.copy(mainBoardPos);
+    mainBoard.receiveShadow = true;
+    mainBoard.castShadow = true;
+    stallGroup.add(mainBoard);
+    attachFlatSticker(mainBoard, {
+      title: '調味切塊砧板',
+      subtitle: '刷醬撒粉切塊',
+      accentColor: '#b5651d',
+      width: 0.74,
+      pos: [-0.82, 0.072, -1.24],
+      rot: [-Math.PI / 2, 0, -0.05]
+    });
+
+    const cutGuidesGroup = new THREE.Group();
+    cutGuidesGroup.visible = false;
+    scene.add(cutGuidesGroup);
+    const cutLineMeshes = [];
+    for (let i = 0; i < 5; i++) {
+      const g = new THREE.Mesh(
+        new THREE.BoxGeometry(1.95, 0.015, 0.032),
+        new THREE.MeshBasicMaterial({ color: 0x4cd964, transparent: true, opacity: 0.8 })
+      );
+      g.position.set(0, 0, (i - 2) * 0.35);
+      cutGuidesGroup.add(g);
+      cutLineMeshes.push(g);
+    }
+
+    function createShaker(spiceColor, capColor, homePos, title, accentColor) {
+      const g = new THREE.Group();
+      g.position.copy(homePos);
+      const glass = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.20, 0.22, 0.60, 22),
+        new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.46, roughness: 0.1, transmission: 0.55 })
+      );
+      glass.position.y = 0.30;
+      glass.castShadow = true;
+      const powder = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.17, 0.19, 0.42, 18),
+        new THREE.MeshStandardMaterial({ color: spiceColor, roughness: 0.92 })
+      );
+      powder.position.y = 0.22;
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.21, 0.21, 0.12, 20),
+        new THREE.MeshStandardMaterial({ color: capColor, metalness: 0.85, roughness: 0.25 })
+      );
+      cap.position.y = 0.65;
+
+      attachCurvedSticker(g, {
+        title,
+        subtitle: '搖晃撒粉',
+        accentColor,
+        radiusTop: 0.205,
+        radiusBottom: 0.215,
+        height: 0.34,
+        arcAngle: Math.PI * 0.92,
+        pos: [0, 0.31, 0]
+      });
+
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.95, 10), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.y = 0.44;
+      g.add(glass, powder, cap, hit);
+      scene.add(g);
+      return { group: g, homePos: homePos.clone(), hitMesh: hit };
+    }
+
+    const pepperShaker = createShaker(0x8c8270, 0xd8dee6, new THREE.Vector3(3.15, 1.0, -1.75), '胡椒鹽', '#4b5563');
+    const chiliShaker  = createShaker(0xc92216, 0xd93829, new THREE.Vector3(3.75, 1.0, -1.75), '辣椒粉', '#dc2626');
+    const plumShaker   = createShaker(0xd68c72, 0xe8a598, new THREE.Vector3(4.35, 1.0, -1.75), '甘梅粉', '#be185d');
+    const cuminShaker  = createShaker(0x9c6615, 0xc9963e, new THREE.Vector3(4.95, 1.0, -1.75), '孜然粉', '#b45309');
+
+    const glazeBowlGroup = new THREE.Group();
+    glazeBowlGroup.position.set(5.60, 1.0, -1.75);
+    const glazeBowl = createHollowSteelBowl(0.28, 0.20, 0.26, 0.025, steelMat);
+    const glazeLiquid = new THREE.Mesh(
+      new THREE.CircleGeometry(0.25, 22),
+      new THREE.MeshStandardMaterial({ color: 0x4a1204, roughness: 0.07, metalness: 0.1 })
+    );
+    glazeLiquid.rotation.x = -Math.PI / 2;
+    glazeLiquid.position.y = 0.21;
+    glazeBowlGroup.add(glazeBowl, glazeLiquid);
+    stallGroup.add(glazeBowlGroup);
+    attachCurvedSticker(glazeBowlGroup, {
+      title: '烤肉醬',
+      subtitle: '',
+      accentColor: '#7c2d12',
+      radiusTop: 0.275,
+      radiusBottom: 0.205,
+      height: 0.19,
+      arcAngle: Math.PI * 0.85,
+      pos: [0, 0.13, 0]
+    });
+
+    const glazeBrush = createBastingBrush(0x4a1204, new THREE.Vector3(5.60, 1.35, -1.75), '烤肉刷');
+
+    function createToppingBowl(homePos, title, itemGeo, itemMat, count, spreadR, accentColor) {
+      const g = new THREE.Group();
+      g.position.copy(homePos);
+      const bowl = createHollowSteelBowl(0.30, 0.21, 0.26, 0.025, steelMat);
+      g.add(bowl);
+      for (let i = 0; i < count; i++) {
+        const m = new THREE.Mesh(itemGeo, itemMat);
+        m.position.set((Math.random() - 0.5) * spreadR, 0.18 + Math.random() * 0.09, (Math.random() - 0.5) * spreadR);
+        m.rotation.set(Math.random() * 0.7, Math.random() * Math.PI, Math.random() * 0.7);
+        g.add(m);
+      }
+      attachCurvedSticker(g, {
+        title,
+        subtitle: '',
+        accentColor,
+        radiusTop: 0.295,
+        radiusBottom: 0.215,
+        height: 0.19,
+        arcAngle: Math.PI * 0.85,
+        pos: [0, 0.13, 0]
+      });
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.44, 10, 10), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.y = 0.22;
+      g.add(hit);
+      scene.add(g);
+      return { group: g, homePos: homePos.clone(), hitMesh: hit };
+    }
+
+    const basilMat = new THREE.MeshStandardMaterial({ color: 0x245418, roughness: 0.42 });
+    const basilGeo = new THREE.SphereGeometry(0.14, 8, 6);
+    basilGeo.scale(1.4, 0.16, 0.82);
+    const basilBowl = createToppingBowl(new THREE.Vector3(6.28, 1.0, -1.75), '九層塔', basilGeo, basilMat, 14, 0.26, '#15803d');
+
+    const garlicMat = new THREE.MeshStandardMaterial({ color: 0xf2c97d, roughness: 0.48 });
+    const garlicGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.02, 10);
+    const garlicBowl = createToppingBowl(new THREE.Vector3(6.94, 1.0, -1.75), '炸蒜片', garlicGeo, garlicMat, 16, 0.26, '#b45309');
+
+    const scallionMat = new THREE.MeshStandardMaterial({ color: 0x4caf50, roughness: 0.4 });
+    const scallionGeo = new THREE.TorusGeometry(0.055, 0.02, 6, 10);
+    scallionGeo.rotateX(Math.PI / 2);
+    const scallionBowl = createToppingBowl(new THREE.Vector3(7.60, 1.0, -1.75), '翠綠蔥花', scallionGeo, scallionMat, 20, 0.26, '#16a34a');
+
+    const cleaverHome = new THREE.Vector3(6.02, 1.12, 0.55);
+    const cleaverGroup = new THREE.Group();
+    cleaverGroup.position.copy(cleaverHome);
+    cleaverGroup.rotation.set(0, 0, Math.PI / 2);
+
+    const bladeMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.032, 0.68, 1.38),
+      new THREE.MeshStandardMaterial({ color: 0xedf2f7, metalness: 0.92, roughness: 0.14 })
+    );
+    bladeMesh.castShadow = true;
+    attachFlatSticker(bladeMesh, {
+      title: '中式菜刀',
+      subtitle: '切塊專用',
+      accentColor: '#1d4ed8',
+      width: 0.56,
+      pos: [0.018, 0.14, 0.12],
+      rot: [0, Math.PI / 2, 0]
+    });
+    attachFlatSticker(bladeMesh, {
+      title: '中式菜刀',
+      subtitle: '切塊專用',
+      accentColor: '#1d4ed8',
+      width: 0.56,
+      pos: [-0.018, 0.14, 0.12],
+      rot: [0, -Math.PI / 2, 0]
+    });
+
+    const handleMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.095, 0.78, 14),
+      new THREE.MeshStandardMaterial({ color: 0x5c3216, roughness: 0.58 })
+    );
+    handleMesh.rotation.x = Math.PI / 2;
+    handleMesh.position.set(0, 0.22, 1.18);
+    const cleaverHit = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 2.5), new THREE.MeshBasicMaterial({ visible: false }));
+    cleaverHit.position.set(0, 0.1, 0.35);
+    cleaverGroup.add(bladeMesh, handleMesh, cleaverHit);
+    scene.add(cleaverGroup);
+
+    // --- 【工作站 5：x = 7.75】夜市防油紙袋 ---
+    const paperBagPos = new THREE.Vector3(7.75, 1.24, 0.15);
+    const bagGroup = new THREE.Group();
+    bagGroup.position.copy(paperBagPos);
+    bagGroup.rotation.y = -0.25;
+
+    const bagOuter = new THREE.Mesh(
+      new THREE.BoxGeometry(1.95, 0.46, 2.45),
+      new THREE.MeshStandardMaterial({ map: TEX.paperBagTex, roughness: 0.86 })
+    );
+    bagOuter.castShadow = true;
+    bagOuter.receiveShadow = true;
+    const bagPocket = new THREE.Mesh(
+      new THREE.BoxGeometry(1.80, 0.38, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0x241710 })
+    );
+    bagPocket.position.set(0, 0.04, 1.20);
+    attachFlatSticker(bagGroup, {
+      title: '防油紙袋',
+      subtitle: '拖入裝袋評分',
+      accentColor: '#dc2626',
+      width: 0.78,
+      pos: [0.46, 0.233, -0.68],
+      rot: [-Math.PI / 2, 0, 0.12]
+    });
+
+    bagGroup.add(bagOuter, bagPocket);
+    scene.add(bagGroup);
+
+    // =========================================================
+    // 6. 每次隨機不規則原切雞排 ＋ 彈道空中拋翻物理引擎
+    // =========================================================
+    let lastOilSplashPos = new THREE.Vector2(fryerPos.x, fryerPos.z);
+    let lastOilSplashTime = -10;
+
+    class SolidMeatChickenCutlet {
+      constructor(sceneRef, textures) {
+        this.scene = sceneRef;
+        this.tex = textures;
+        this.NX = 22;
+        this.NZ = 22;
+        this.count = this.NX * this.NZ;
+
+        this.corePos = new THREE.Vector3(-6.75, 1.26, 0.45);
+        this.coreVel = new THREE.Vector3(0, 0, 0);
+        this.yaw = 0;
+
+        // 彈道式空中拋翻物理參數（不再是僵硬的 lerp！）
+        this.isFlipped = false;
+        this.flipAngle = 0;
+        this.flipAngVel = 0;
+        this.flipAxisYaw = 0;
+        this.airY = 0;
+        this.airVelY = 0;
+        this.isAirborneFlipping = false;
+        this.lastFlipCooldown = 0;
+
+        this.halfThickness = 0.165;
+        this.spreadScale = 1.0;
+        this.firmness = 0.45;
+        this.jiggleAmp = 0;
+        this.jigglePhase = 0;
+        this.grabbed = false;
+        this.grabOffset = new THREE.Vector3();
+        this.grabTarget = new THREE.Vector3();
+
+        this.slicesCut = [false, false, false, false, false];
+        this.sliceGap = [0, 0, 0, 0, 0];
+
+        this.nodes = [];
+        for (let iz = 0; iz < this.NZ; iz++) {
+          for (let ix = 0; ix < this.NX; ix++) {
+            const u = (ix / (this.NX - 1)) * 2 - 1;
+            const v = (iz / (this.NZ - 1)) * 2 - 1;
+            this.nodes.push({
+              ix, iz, u, v,
+              rx: u * 0.9,
+              rz: v * 0.98,
+              edgeTaper: 1,
+              muscleBulge: 0,
+              fiberWave: 0,
+              dent: 0,
+              worldPos: new THREE.Vector3()
+            });
+          }
+        }
+
+        this.regenerateIrregularShape();
+
+        this.group = new THREE.Group();
+        this.scene.add(this.group);
+
+        this.buildVolumetricMeatMesh();
+        this.buildCrispyFlakes();
+
+        this.toppings = [];
+        this.toppingGroup = new THREE.Group();
+        this.group.add(this.toppingGroup);
+      }
+
+      regenerateIrregularShape() {
+        const p1 = Math.random() * Math.PI * 2;
+        const p2 = Math.random() * Math.PI * 2;
+        const p3 = Math.random() * Math.PI * 2;
+        const p4 = Math.random() * Math.PI * 2;
+
+        const a1 = 0.08 + Math.random() * 0.09;
+        const a2 = 0.06 + Math.random() * 0.08;
+        const a3 = 0.04 + Math.random() * 0.06;
+        const a4 = 0.02 + Math.random() * 0.035;
+        const skewX = (Math.random() - 0.5) * 0.24;
+        const taperSide = Math.random() > 0.5 ? 1 : -1;
+        const baseScaleX = 0.86 + Math.random() * 0.14;
+        const baseScaleZ = 0.92 + Math.random() * 0.16;
+
+        const bulge1X = (Math.random() - 0.4) * 0.55;
+        const bulge1Z = (Math.random() - 0.5) * 0.45;
+        const bulge2X = -bulge1X * 0.7;
+        const bulge2Z = -bulge1Z * 0.8 + 0.2;
+        const fiberAngle = (Math.random() - 0.5) * 0.8;
+
+        for (let i = 0; i < this.count; i++) {
+          const nd = this.nodes[i];
+          const u = nd.u;
+          const v = nd.v;
+          const theta = Math.atan2(v, u);
+
+          const angularWarp =
+            1.0 +
+            a1 * Math.sin(theta + p1) +
+            a2 * Math.cos(2 * theta + p2) +
+            a3 * Math.sin(3 * theta + p3) +
+            a4 * Math.cos(5 * theta + p4);
+
+          const asymTaper = 1.0 - taperSide * u * 0.11 * (0.4 + 0.6 * Math.max(0, v));
+          const heartDip = -0.18 * Math.cos(u * Math.PI * 0.55) * (1 - Math.abs(v) * 0.4);
+
+          nd.rx = (u * baseScaleX * asymTaper + skewX * v * (1 - Math.abs(u) * 0.3)) * angularWarp;
+          nd.rz = (v * baseScaleZ + heartDip) * angularWarp;
+
+          const edgeR = Math.min(1, Math.hypot(u * 0.96, v * 0.96));
+          nd.edgeTaper = Math.pow(Math.max(0.04, 1 - Math.pow(edgeR, 2.7)), 0.42);
+
+          const b1 = Math.exp(-((u - bulge1X) ** 2 + (v - bulge1Z) ** 2) * 2.1) * 0.052;
+          const b2 = Math.exp(-((u - bulge2X) ** 2 + (v - bulge2Z) ** 2) * 2.6) * 0.032;
+          const rotU = u * Math.cos(fiberAngle) - v * Math.sin(fiberAngle);
+          const rotV = u * Math.sin(fiberAngle) + v * Math.cos(fiberAngle);
+          nd.muscleBulge = b1 + b2;
+          nd.fiberWave = Math.sin(rotU * 14 + rotV * 8) * 0.01;
+          nd.dent = 0;
+        }
+      }
+
+      buildVolumetricMeatMesh() {
+        const N = this.count;
+        const totalVerts = N * 2;
+        const positions = new Float32Array(totalVerts * 3);
+        const uvs = new Float32Array(totalVerts * 2);
+
+        for (let i = 0; i < N; i++) {
+          const nd = this.nodes[i];
+          const tu = nd.ix / (this.NX - 1);
+          const tv = 1 - nd.iz / (this.NZ - 1);
+          uvs[i * 2] = tu;
+          uvs[i * 2 + 1] = tv;
+          uvs[(N + i) * 2] = tu;
+          uvs[(N + i) * 2 + 1] = tv;
+        }
+
+        const topIndices = [];
+        const botIndices = [];
+        const sideIndices = [];
+
+        for (let iz = 0; iz < this.NZ - 1; iz++) {
+          for (let ix = 0; ix < this.NX - 1; ix++) {
+            const a = iz * this.NX + ix;
+            const b = a + 1;
+            const c = a + this.NX;
+            const d = c + 1;
+            topIndices.push(a, c, b, b, c, d);
+            botIndices.push(N + a, N + b, N + c, N + b, N + d, N + c);
+          }
+        }
+        for (let ix = 0; ix < this.NX - 1; ix++) {
+          const topA = ix, topB = ix + 1;
+          sideIndices.push(topA, topB, N + topA, topB, N + topB, N + topA);
+          const botOff = (this.NZ - 1) * this.NX;
+          const bA = botOff + ix, bB = botOff + ix + 1;
+          sideIndices.push(bA, N + bA, bB, bB, N + bA, N + bB);
+        }
+        for (let iz = 0; iz < this.NZ - 1; iz++) {
+          const lA = iz * this.NX, lB = (iz + 1) * this.NX;
+          sideIndices.push(lA, N + lA, lB, lB, N + lA, N + lB);
+          const rA = iz * this.NX + (this.NX - 1), rB = (iz + 1) * this.NX + (this.NX - 1);
+          sideIndices.push(rA, rB, N + rA, rB, N + rB, N + rA);
+        }
+
+        const allIndices = [...topIndices, ...botIndices, ...sideIndices];
+        this.geo = new THREE.BufferGeometry();
+        this.geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        this.geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        this.geo.setIndex(allIndices);
+
+        this.geo.addGroup(0, topIndices.length, 0);
+        this.geo.addGroup(topIndices.length, botIndices.length, 1);
+        this.geo.addGroup(topIndices.length + botIndices.length, sideIndices.length, 2);
+
+        this.topMat = new THREE.MeshStandardMaterial({
+          map: this.tex.topFace.tex,
+          normalMap: this.tex.crustNormalTex,
+          normalScale: new THREE.Vector2(0.12, 0.12),
+          roughness: 0.32,
+          metalness: 0.02
+        });
+        this.botMat = new THREE.MeshStandardMaterial({
+          map: this.tex.botFace.tex,
+          normalMap: this.tex.crustNormalTex,
+          normalScale: new THREE.Vector2(0.12, 0.12),
+          roughness: 0.32,
+          metalness: 0.02
+        });
+        this.sideMat = new THREE.MeshStandardMaterial({
+          map: this.tex.topFace.tex,
+          normalMap: this.tex.crustNormalTex,
+          normalScale: new THREE.Vector2(0.16, 0.16),
+          roughness: 0.36
+        });
+
+        this.mesh = new THREE.Mesh(this.geo, [this.topMat, this.botMat, this.sideMat]);
+        this.mesh.castShadow = true;
+        this.mesh.receiveShadow = true;
+        this.group.add(this.mesh);
+      }
+
+      buildCrispyFlakes() {
+        this.FLAKE_COUNT = 560;
+        const flakeGeo = new THREE.DodecahedronGeometry(0.052, 0);
+        flakeGeo.scale(1.4, 0.52, 1.15);
+        this.flakeMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.88,
+          normalMap: this.tex.crustNormalTex,
+          normalScale: new THREE.Vector2(0.6, 0.6)
+        });
+        this.flakeInstanced = new THREE.InstancedMesh(flakeGeo, this.flakeMat, this.FLAKE_COUNT);
+        this.flakeInstanced.castShadow = true;
+        this.flakeInstanced.receiveShadow = true;
+        this.flakeInstanced.frustumCulled = false;
+        this.group.add(this.flakeInstanced);
+
+        this.flakes = [];
+        const initCol = new THREE.Color(0xfbf4e6);
+        for (let i = 0; i < this.FLAKE_COUNT; i++) {
+          const ix = Math.floor(Math.random() * (this.NX - 1));
+          const iz = Math.floor(Math.random() * (this.NZ - 1));
+          this.flakes.push({
+            nodeIdx: iz * this.NX + ix,
+            isTopSide: i % 2 === 0,
+            rot: new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3),
+            baseScale: 0.65 + Math.random() * 0.95,
+            threshold: i / this.FLAKE_COUNT
+          });
+          this.flakeInstanced.setColorAt(i, initCol);
+        }
+        this.flakeInstanced.instanceColor.needsUpdate = true;
+        this.flourCoat = 0;
+      }
+
+      setFlourCoating(amount) {
+        this.flourCoat = THREE.MathUtils.clamp(amount, 0, 1);
+        const r = 0.32 + this.flourCoat * 0.56;
+        const ns = 0.12 + this.flourCoat * 0.52;
+        this.topMat.roughness = r;
+        this.botMat.roughness = r;
+        this.topMat.normalScale.setScalar(ns);
+        this.botMat.normalScale.setScalar(ns);
+      }
+
+      placeAt(posVec3, yaw = 0) {
+        this.corePos.copy(posVec3);
+        this.coreVel.set(0, 0, 0);
+        this.yaw = yaw;
+        this.airY = 0;
+        this.airVelY = 0;
+        this.isAirborneFlipping = false;
+        this.jiggleAmp = 0.025;
+        this.jigglePhase = 0;
+      }
+
+      // 全新彈道式 3D 空中拋翻（可選 180° 標準翻身 或 540° 特技轉體一圈半！）
+      launchAirborneFlip(power = 1.0, lateralPush = new THREE.Vector2(0, 0)) {
+        if (this.lastFlipCooldown > 0) return false;
+        this.lastFlipCooldown = 0.34;
+        this.grabbed = false;
+
+        const isTrick540 = power > 1.48;
+        const halfTurns = isTrick540 ? 3 : 1; // 1 = 180°, 3 = 540°（皆落於反面）
+        const flightTime = isTrick540 ? 0.68 : 0.48;
+        const gravity = 22.0;
+
+        this.isAirborneFlipping = true;
+        this.airY = Math.max(this.airY, 0.04);
+        this.airVelY = 0.5 * gravity * flightTime;
+        this.flipAngVel = (halfTurns * Math.PI) / flightTime;
+        this.flipAxisYaw = (Math.random() - 0.5) * 0.65;
+
+        // 拋翻時帶有一點自然水平位移，像真實挑翻一樣生動
+        this.coreVel.x += lateralPush.x + (Math.random() - 0.5) * 0.55;
+        this.coreVel.z += lateralPush.y + (Math.random() - 0.5) * 0.55;
+        this.yaw += (Math.random() - 0.5) * 0.22;
+        this.jiggleAmp = 0.036;
+        this.jigglePhase = 0;
+
+        audio.playAirWhoosh(isTrick540);
+        return isTrick540 ? 'TRICK_540' : 'NORMAL_180';
+      }
+
+      poundAt(worldPoint) {
+        this.spreadScale = Math.min(1.24, this.spreadScale + 0.04);
+        this.halfThickness = Math.max(0.105, this.halfThickness - 0.009);
+        this.jiggleAmp = 0.042;
+        this.jigglePhase = 0;
+        for (let i = 0; i < this.count; i++) {
+          const nd = this.nodes[i];
+          const d = nd.worldPos.distanceTo(worldPoint);
+          if (d < 0.65) {
+            nd.dent = Math.min(0.028, nd.dent + (1 - d / 0.65) * 0.015);
+          }
+        }
+      }
+
+      sliceRow(idx) {
+        this.slicesCut[idx] = true;
+        this.sliceGap[idx] = 0.065;
+        this.jiggleAmp = 0.02;
+      }
+
+      getSurfaceHeightAt(x, z) {
+        if (Math.abs(x - (-6.75)) < 1.18 && Math.abs(z - 0.45) < 1.42) return 1.102;
+        if (Math.hypot(x - (-4.85), z - 0.45) < 0.85) return 1.265;
+        if (Math.abs(x - (-2.95)) < 1.02 && Math.abs(z - 0.45) < 1.38) return 1.16;
+        if (Math.abs(x - basketGroup.position.x) < bW * 0.48 && Math.abs(z - basketGroup.position.z) < bD * 0.48) {
+          return basketGroup.position.y - bH * 0.46;
+        }
+        if (Math.abs(x - 4.45) < 1.32 && Math.abs(z - 0.45) < 1.50) return 1.102;
+        if (Math.abs(x - paperBagPos.x) < 0.98 && Math.abs(z - paperBagPos.z) < 1.22) return 1.32;
+        return 1.002;
+      }
+
+      isInsideFryerArea() {
+        return (
+          Math.abs(this.corePos.x - fryerPos.x) < (vatW * 0.46) &&
+          Math.abs(this.corePos.z - fryerPos.z) < (vatD * 0.46) &&
+          this.corePos.y >= 1.35 &&
+          this.corePos.y <= 3.65
+        );
+      }
+
+      stepPhysics(dt, isInOil = false) {
+        if (this.lastFlipCooldown > 0) this.lastFlipCooldown = Math.max(0, this.lastFlipCooldown - dt);
+
+        this.jigglePhase += dt * 26;
+        this.jiggleAmp *= Math.pow(0.06, dt);
+
+        // 空中拋翻物理積分
+        if (this.isAirborneFlipping) {
+          this.airVelY -= 22.0 * dt;
+          this.airY += this.airVelY * dt;
+          this.flipAngle += this.flipAngVel * dt;
+
+          if (this.airY <= 0 && this.airVelY < 0) {
+            this.airY = 0;
+            this.airVelY = 0;
+            this.isAirborneFlipping = false;
+
+            // 對齊到最近的翻面整數半圈（確保平穩落回正/反面）
+            const halfPiCount = Math.round(this.flipAngle / Math.PI);
+            this.flipAngle = halfPiCount * Math.PI;
+            this.isFlipped = (Math.abs(halfPiCount) % 2) === 1;
+            this.jiggleAmp = 0.044;
+            this.jigglePhase = 0;
+
+            if (this.isInsideFryerArea() && basketGroup.position.y < 2.45) {
+              lastOilSplashPos.set(this.corePos.x, this.corePos.z);
+              lastOilSplashTime = performance.now() * 0.001;
+              audio.playOilSplashdown();
+              for (let i = 0; i < 20; i++) {
+                const ang = (i / 20) * Math.PI * 2 + Math.random() * 0.3;
+                const spd = 1.2 + Math.random() * 1.4;
+                spawnParticle({
+                  pos: new THREE.Vector3(this.corePos.x + Math.cos(ang) * 0.55, 2.30, this.corePos.z + Math.sin(ang) * 0.55),
+                  vel: new THREE.Vector3(Math.cos(ang) * spd, 1.35 + Math.random() * 1.1, Math.sin(ang) * spd),
+                  color: 0xffc847,
+                  scale: 0.44,
+                  life: 0.44,
+                  gravity: -5.8
+                });
+              }
+            }
+          }
+        } else {
+          const targetAngle = this.isFlipped ? Math.PI : 0;
+          // 保持同奇偶半圈就近收斂
+          const k = Math.round((this.flipAngle - targetAngle) / (Math.PI * 2));
+          this.flipAngle = THREE.MathUtils.lerp(this.flipAngle, targetAngle + k * Math.PI * 2, Math.min(1, dt * 18));
+        }
+
+        if (this.grabbed) {
+          const desired = this.grabTarget.clone().add(this.grabOffset);
+          this.coreVel.copy(desired).sub(this.corePos).divideScalar(Math.max(dt, 0.008));
+          this.corePos.copy(desired);
+
+          const minFloor = this.getSurfaceHeightAt(this.corePos.x, this.corePos.z) + this.halfThickness;
+          if (this.corePos.y < minFloor) this.corePos.y = minFloor;
+        } else {
+          const inFryer = this.isInsideFryerArea();
+          if (inFryer) {
+            const maxX = (bW * 0.5) - 0.72 * this.spreadScale;
+            const maxZ = (bD * 0.5) - 0.82 * this.spreadScale;
+
+            if (isInOil && !this.isAirborneFlipping) {
+              this.coreVel.x += (Math.random() - 0.5) * 0.42 * dt;
+              this.coreVel.z += (Math.random() - 0.5) * 0.42 * dt;
+              this.yaw += (Math.random() - 0.5) * 0.16 * dt;
+            }
+            this.coreVel.x *= Math.pow(0.18, dt);
+            this.coreVel.z *= Math.pow(0.18, dt);
+            this.corePos.x += this.coreVel.x * dt;
+            this.corePos.z += this.coreVel.z * dt;
+
+            const relX = this.corePos.x - basketGroup.position.x;
+            const relZ = this.corePos.z - basketGroup.position.z;
+            if (relX > maxX) { this.corePos.x = basketGroup.position.x + maxX; this.coreVel.x = -Math.abs(this.coreVel.x) * 0.4; }
+            if (relX < -maxX) { this.corePos.x = basketGroup.position.x - maxX; this.coreVel.x = Math.abs(this.coreVel.x) * 0.4; }
+            if (relZ > maxZ) { this.corePos.z = basketGroup.position.z + maxZ; this.coreVel.z = -Math.abs(this.coreVel.z) * 0.4; }
+            if (relZ < -maxZ) { this.corePos.z = basketGroup.position.z - maxZ; this.coreVel.z = Math.abs(this.coreVel.z) * 0.4; }
+
+            const basketFloorY = (basketGroup.position.y - bH * 0.46) + this.halfThickness + this.airY;
+            const boilBob = (isInOil && !this.isAirborneFlipping)
+              ? Math.sin(performance.now() * 0.017 + this.corePos.x * 2) * 0.018
+              : 0;
+            this.corePos.y = THREE.MathUtils.lerp(this.corePos.y, basketFloorY + boilBob, Math.min(1, dt * 18));
+          } else {
+            this.coreVel.y -= 24.0 * dt;
+            this.coreVel.x *= Math.pow(0.05, dt);
+            this.coreVel.z *= Math.pow(0.05, dt);
+            this.corePos.addScaledVector(this.coreVel, dt);
+
+            const rX = 0.72 * this.spreadScale;
+            const rZ = 0.80 * this.spreadScale;
+            const hC = this.getSurfaceHeightAt(this.corePos.x, this.corePos.z);
+            const h1 = this.getSurfaceHeightAt(this.corePos.x + rX, this.corePos.z + rZ);
+            const h2 = this.getSurfaceHeightAt(this.corePos.x - rX, this.corePos.z + rZ);
+            const h3 = this.getSurfaceHeightAt(this.corePos.x + rX, this.corePos.z - rZ);
+            const h4 = this.getSurfaceHeightAt(this.corePos.x - rX, this.corePos.z - rZ);
+            const supportY = Math.max(hC, (h1 + h2 + h3 + h4) * 0.25) + this.halfThickness + this.airY;
+
+            if (this.corePos.y <= supportY) {
+              if (this.coreVel.y < -2.2) {
+                this.jiggleAmp = Math.min(0.038, Math.abs(this.coreVel.y) * 0.005);
+                this.jigglePhase = 0;
+              }
+              this.corePos.y = supportY;
+              this.coreVel.y = 0;
+            }
+          }
+        }
+
+        this.syncVisualGeometry();
+      }
+
+      syncVisualGeometry() {
+        const posAttr = this.geo.attributes.position;
+        const N = this.count;
+
+        const effectiveYaw = this.yaw + (this.isAirborneFlipping ? Math.sin(this.flipAngle) * 0.14 : 0);
+        const cosY = Math.cos(effectiveYaw);
+        const sinY = Math.sin(effectiveYaw);
+        const cosRoll = Math.cos(this.flipAngle);
+        const sinRoll = Math.sin(this.flipAngle);
+
+        const grabDroopFactor = this.grabbed ? (1 - this.firmness) * 0.055 : 0;
+        const airFlexFactor = this.isAirborneFlipping ? Math.sin(this.flipAngle) * 0.075 : 0;
+
+        for (let i = 0; i < N; i++) {
+          const nd = this.nodes[i];
+
+          let cutZOff = 0;
+          const rowSplits = [3, 7, 11, 15, 18];
+          for (let s = 0; s < 5; s++) {
+            if (this.slicesCut[s]) {
+              cutZOff += nd.iz > rowSplits[s] ? this.sliceGap[s] * 0.5 : -this.sliceGap[s] * 0.5;
+            }
+          }
+
+          const lx0 = nd.rx * this.spreadScale;
+          const lz0 = nd.rz * this.spreadScale + cutZOff;
+
+          const localHalfT = Math.max(
+            0.015,
+            (this.halfThickness + nd.muscleBulge + nd.fiberWave - nd.dent) * nd.edgeTaper
+          );
+
+          const radial = Math.hypot(nd.u, nd.v);
+          const jiggleY = Math.sin(this.jigglePhase - radial * 3.5) * this.jiggleAmp * (1 - this.firmness * 0.7) * radial;
+          const droopY = -grabDroopFactor * (radial * radial);
+          const airFlexY = airFlexFactor * (nd.u * nd.u - nd.v * nd.v * 0.5);
+
+          const topLocalY = localHalfT + jiggleY + droopY + airFlexY;
+          const botLocalY = -localHalfT + jiggleY + droopY + airFlexY;
+
+          const rotTopX = lx0 * cosRoll - topLocalY * sinRoll;
+          const rotTopY = lx0 * sinRoll + topLocalY * cosRoll;
+
+          const rotBotX = lx0 * cosRoll - botLocalY * sinRoll;
+          const rotBotY = lx0 * sinRoll + botLocalY * cosRoll;
+
+          const wxTop = this.corePos.x + rotTopX * cosY - lz0 * sinY;
+          const wzTop = this.corePos.z + rotTopX * sinY + lz0 * cosY;
+          const wyTop = this.corePos.y + rotTopY;
+
+          const wxBot = this.corePos.x + rotBotX * cosY - lz0 * sinY;
+          const wzBot = this.corePos.z + rotBotX * sinY + lz0 * cosY;
+          const wyBot = this.corePos.y + rotBotY;
+
+          posAttr.setXYZ(i, wxTop, wyTop, wzTop);
+          posAttr.setXYZ(N + i, wxBot, wyBot, wzBot);
+
+          nd.worldPos.set((wxTop + wxBot) * 0.5, (wyTop + wyBot) * 0.5, (wzTop + wzBot) * 0.5);
+        }
+
+        posAttr.needsUpdate = true;
+        this.geo.computeVertexNormals();
+        this.geo.computeBoundingSphere();
+
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < this.FLAKE_COUNT; i++) {
+          const f = this.flakes[i];
+          const ratio = THREE.MathUtils.clamp((this.flourCoat - f.threshold * 0.85) / 0.15, 0, 1);
+          const idx = f.isTopSide ? f.nodeIdx : N + f.nodeIdx;
+          dummy.position.set(posAttr.getX(idx), posAttr.getY(idx), posAttr.getZ(idx));
+          dummy.rotation.copy(f.rot);
+          dummy.scale.setScalar(f.baseScale * ratio);
+          dummy.updateMatrix();
+          this.flakeInstanced.setMatrixAt(i, dummy.matrix);
+        }
+        this.flakeInstanced.instanceMatrix.needsUpdate = true;
+
+        for (const tp of this.toppings) {
+          const idx = tp.onFlippedSide ? N + tp.nodeIdx : tp.nodeIdx;
+          tp.mesh.position.set(
+            posAttr.getX(idx) + tp.offX,
+            posAttr.getY(idx) + tp.offY,
+            posAttr.getZ(idx) + tp.offZ
+          );
+        }
+      }
+
+      addAttachedTopping(mesh, nodeIdx, offX = 0, offY = 0.015, offZ = 0) {
+        this.toppingGroup.add(mesh);
+        this.toppings.push({ mesh, nodeIdx, offX, offY, offZ, onFlippedSide: this.isFlipped });
+      }
+
+      clearToppings() {
+        while (this.toppingGroup.children.length > 0) {
+          this.toppingGroup.remove(this.toppingGroup.children[0]);
+        }
+        this.toppings = [];
+      }
+    }
+
+    const chicken = new SolidMeatChickenCutlet(scene, TEX);
+
+    // =========================================================
+    // 7. 粒子系統與翻面特技浮動徽章
+    // =========================================================
+    const particles = [];
+    const pSphereGeo = new THREE.SphereGeometry(0.04, 7, 7);
+
+    function spawnParticle({ pos, vel, color, scale = 1, life = 0.75, gravity = 0, isBubble = false }) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: isBubble ? 0.65 : 0.88
+      });
+      const mesh = new THREE.Mesh(pSphereGeo, mat);
+      mesh.position.copy(pos);
+      mesh.scale.setScalar(scale);
+      scene.add(mesh);
+      particles.push({ mesh, vel, life, maxLife: life, gravity, isBubble });
+    }
+
+    const flipCalloutEl = document.getElementById('flip-callout');
+    let flipCalloutTimer = null;
+    function showFlipCallout(text) {
+      flipCalloutEl.textContent = text;
+      flipCalloutEl.classList.add('show');
+      clearTimeout(flipCalloutTimer);
+      flipCalloutTimer = setTimeout(() => {
+        flipCalloutEl.classList.remove('show');
+      }, 1450);
+    }
+
+    // =========================================================
+    // 8. 結構化客戶訂單系統 & 狀態追蹤
+    // =========================================================
+    const ORDERS = [
+      {
+        id: '#01',
+        customer: '👤 熟客：夜班工程師阿明',
+        text: '「老闆，幫我雙面炸到金黃酥脆！要刷烤肉醬，胡椒、辣椒、孜然、九層塔、炸蒜片、蔥花全加，切塊裝袋！」',
+        wantGlaze: true,
+        spices: ['PEPPER', 'CHILI', 'CUMIN'],
+        toppings: ['BASIL', 'GARLIC', 'SCALLION'],
+        wantCut: true
+      },
+      {
+        id: '#02',
+        customer: '👤 常客：大學生小芸',
+        text: '「經典原味大雞排！雙面金黃不焦黑，千萬別刷烤肉醬喔～多撒胡椒鹽跟甘梅粉，整塊不切直接裝袋！」',
+        wantGlaze: false,
+        spices: ['PEPPER', 'PLUM'],
+        toppings: [],
+        wantCut: false
+      },
+      {
+        id: '#03',
+        customer: '👤 饕客：重口味貨車司機大哥',
+        text: '「深夜提神特餐！雙面炸透，烤肉醬刷起來，辣椒粉跟孜然粉撒爆，加炸蒜片跟九層塔，幫我切塊裝袋！」',
+        wantGlaze: true,
+        spices: ['CHILI', 'CUMIN'],
+        toppings: ['GARLIC', 'BASIL'],
+        wantCut: true
+      },
+      {
+        id: '#04',
+        customer: '👤 顧客：補習班老師陳小姐',
+        text: '「想要外酥內嫩的梅子雞排！不要刷醬，甘梅粉＋胡椒鹽，再加點翠綠蔥花，幫我切塊方便吃！」',
+        wantGlaze: false,
+        spices: ['PLUM', 'PEPPER'],
+        toppings: ['SCALLION'],
+        wantCut: true
+      },
+      {
+        id: '#05',
+        customer: '👤 美食部落客：阿Ken',
+        text: '「我要拍大口咬肉汁特寫！整塊千萬不要切，雙面金黃、刷烤肉醬，加胡椒鹽、孜然粉與九層塔，裝袋！」',
+        wantGlaze: true,
+        spices: ['PEPPER', 'CUMIN'],
+        toppings: ['BASIL'],
+        wantCut: false
+      }
+    ];
+
+    const SPICE_NAMES = { PEPPER: '胡椒鹽', CHILI: '辣椒粉', PLUM: '甘梅粉', CUMIN: '孜然粉' };
+    const TOPPING_NAMES = { BASIL: '九層塔', GARLIC: '炸蒜片', SCALLION: '翠綠蔥花' };
+
+    const state = {
+      poundHits: 0,
+      marinadeStrokes: 0,
+      hasEggWash: false,
+      flourRubDist: 0,
+      cookTopTime: 0,
+      cookBottomTime: 0,
+      currentSideCookTime: 0,
+      flipCount: 0,
+      goldenFlipCount: 0,
+      trickFlipCount: 0,
+      drainShakes: 0,
+      glazeStrokes: 0,
+      pepperCount: 0,
+      chiliCount: 0,
+      plumCount: 0,
+      cuminCount: 0,
+      basilCount: 0,
+      garlicCount: 0,
+      scallionCount: 0,
+      isCut: false,
+      inBag: false,
+      bitesTaken: 0,
+      basketTargetPos: basketRestHighPos.clone(),
+      order: ORDERS[0],
+      orderNum: 0
+    };
+
+    const ui = {
+      stepTitle: document.getElementById('step-title'),
+      stepDesc: document.getElementById('step-desc'),
+      orderId: document.getElementById('order-id'),
+      orderCustomer: document.getElementById('order-customer'),
+      orderBody: document.getElementById('order-body'),
+      orderChecklist: document.getElementById('order-checklist'),
+      reviewCard: document.getElementById('review-card'),
+      totalScoreNum: document.getElementById('total-score-num'),
+      rankStamp: document.getElementById('rank-stamp'),
+      metricsList: document.getElementById('metrics-list'),
+      reviewText: document.getElementById('review-text')
+    };
+
+    function renderOrderChecklist() {
+      const ord = state.order;
+      if (!ord) return;
+
+      const spiceCounts = {
+        PEPPER: state.pepperCount,
+        CHILI: state.chiliCount,
+        PLUM: state.plumCount,
+        CUMIN: state.cuminCount
+      };
+      const toppingCounts = {
+        BASIL: state.basilCount,
+        GARLIC: state.garlicCount,
+        SCALLION: state.scallionCount
+      };
+
+      const rows = [];
+
+      // 1. 雙面金黃油炸
+      const friedDone = state.cookTopTime >= 2.8 && state.cookBottomTime >= 2.8 && state.cookTopTime <= 9.2 && state.cookBottomTime <= 9.2;
+      rows.push({
+        done: friedDone,
+        warn: state.cookTopTime > 9.5 || state.cookBottomTime > 9.5,
+        text: `雙面金黃酥脆 (正 ${state.cookTopTime.toFixed(1)}s / 背 ${state.cookBottomTime.toFixed(1)}s)`
+      });
+
+      // 2. 烤肉醬要求
+      if (ord.wantGlaze) {
+        rows.push({
+          done: state.glazeStrokes > 0,
+          warn: false,
+          text: `刷秘製烤肉醬`
+        });
+      } else {
+        rows.push({
+          done: state.glazeStrokes === 0,
+          warn: state.glazeStrokes > 0,
+          text: `原味脆皮（不刷烤肉醬）`
+        });
+      }
+
+      // 3. 調味粉要求
+      if (ord.spices.length > 0) {
+        const allSpicesOk = ord.spices.every((k) => spiceCounts[k] > 0);
+        const labels = ord.spices.map((k) => `${SPICE_NAMES[k]}${spiceCounts[k] > 0 ? '✓' : ''}`).join('、');
+        rows.push({
+          done: allSpicesOk,
+          warn: false,
+          text: `調味粉：${labels}`
+        });
+      }
+
+      // 4. 配料要求
+      if (ord.toppings.length > 0) {
+        const allTopOk = ord.toppings.every((k) => toppingCounts[k] > 0);
+        const labels = ord.toppings.map((k) => `${TOPPING_NAMES[k]}${toppingCounts[k] > 0 ? '✓' : ''}`).join('、');
+        rows.push({
+          done: allTopOk,
+          warn: false,
+          text: `配料：${labels}`
+        });
+      }
+
+      // 5. 切塊 vs 不切
+      if (ord.wantCut) {
+        rows.push({
+          done: state.isCut,
+          warn: false,
+          text: `中式菜刀切塊＋裝袋`
+        });
+      } else {
+        rows.push({
+          done: !state.isCut && state.inBag,
+          warn: state.isCut,
+          text: `整塊不切＋直接裝袋`
+        });
+      }
+
+      ui.orderChecklist.innerHTML = rows.map((r) => `
+        <div class="order-check-item ${r.warn ? 'warn' : r.done ? 'done' : ''}">
+          <span>${r.warn ? '⚠️' : r.done ? '✅' : '⬜'}</span>
+          <span>${r.text}</span>
+        </div>
+      `).join('');
+    }
+
+    function executeFunFlip(power = 1.0, lateralPush = new THREE.Vector2(0, 0), sourceLabel = '拋翻') {
+      const result = chicken.launchAirborneFlip(power, lateralPush);
+      if (!result) return;
+
+      state.flipCount++;
+      const isGoldenWindow =
+        isCutletInHotOil() &&
+        state.currentSideCookTime >= 3.2 &&
+        state.currentSideCookTime <= 6.5;
+
+      state.currentSideCookTime = 0;
+
+      if (result === 'TRICK_540') {
+        state.trickFlipCount++;
+      }
+      if (isGoldenWindow) {
+        state.goldenFlipCount++;
+        audio.playGoldenFlipChime();
+        showFlipCallout(`✨ 黃金時機${sourceLabel}！酥脆鎖汁＋1`);
+      } else if (result === 'TRICK_540') {
+        showFlipCallout(`🔥 華麗 540° 空中轉體翻面！`);
+      } else {
+        showFlipCallout(`🍳 ${sourceLabel}成功！已翻面 ${state.flipCount} 次`);
+      }
+    }
+
+    function isCutletInHotOil() {
+      return (
+        chicken.isInsideFryerArea() &&
+        basketGroup.position.y < 2.42 &&
+        !chicken.grabbed
+      );
+    }
+
+    function updateDynamicBanner() {
+      const sideLabel = chicken.isFlipped ? '目前背面朝上（正面朝下）' : '目前正面朝上（背面朝下）';
+      const c = chicken.corePos;
+
+      if (isCutletInHotOil()) {
+        ui.stepTitle.textContent = `180°C 加大型油炸鍋烹炸中・${sideLabel}（翻面 ${state.flipCount} 次）`;
+        ui.stepDesc.textContent = '翻面超好玩：①拖「油炸夾」輕挑雞排 ②抓雞排快速上挑或雙擊 ③上下/左右顛動炸籃握把！';
+      } else if (chicken.isInsideFryerArea()) {
+        ui.stepTitle.textContent = `不鏽鋼炸籃（掛架瀝油中）・${sideLabel}`;
+        ui.stepDesc.textContent = '可晃動炸籃瀝油、下壓炸籃繼續炸，或直接抓起雞排移往「調味切塊砧板」！';
+      } else if (state.inBag) {
+        ui.stepTitle.textContent = '已裝入防油紙袋・可點擊試吃或按右上角「依訂單請客人評分」！';
+        ui.stepDesc.textContent = '直接點擊紙袋中的雞排即可大口咬下！若想補加訂單配料，隨時可用左鍵抓出來調整。';
+      } else if (Math.abs(c.x - 4.45) < 1.45) {
+        ui.stepTitle.textContent = `調味切塊砧板・${sideLabel}`;
+        ui.stepDesc.textContent = '核對左上角客戶訂單：刷烤肉醬 / 撒粉 / 加配料 / 切塊（或整塊不切），完成後拖進「防油紙袋」！';
+      } else if (Math.abs(c.x - (-3.9)) < 2.1) {
+        ui.stepTitle.textContent = `黃金全蛋液＆粗顆粒地瓜粉區・${sideLabel}`;
+        ui.stepDesc.textContent = '先在「黃金全蛋液」浸潤鎖汁，再到「粗顆粒地瓜粉」來回摩擦裹脆鱗，接著放進加大型油炸鍋！';
+      } else {
+        ui.stepTitle.textContent = `備料砧板與自由料理台・${sideLabel}`;
+        ui.stepDesc.textContent = '先看左上角「客戶點餐單」！可用「嫩肉槌」拍打、「醃料刷」塗醬，或拖去沾蛋液裹粉下鍋。';
+      }
+    }
+
+    // =========================================================
+    // 9. 全開放滑鼠互動控制（油炸夾挑翻、雞排甩翻/雙擊、炸籃顛鍋）
+    // =========================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.65);
+    const planePt = new THREE.Vector3();
+
+    let activeDrag = null;
+    let pointerDownScreen = new THREE.Vector2();
+    let pointerDownTime = 0;
+    let lastChickenClickTime = 0;
+    let lastWorldPt = new THREE.Vector3();
+    let shakeAccum = 0;
+    let lastSoundTick = 0;
+    let maxChickenDragSpeed = 0;
+
+    function updateNDC(e) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function getAllInteractables() {
+      return [
+        { type: 'CHICKEN', mesh: chicken.mesh },
+        { type: 'TONGS', mesh: tongsHit },
+        { type: 'MALLET', mesh: malletHit },
+        { type: 'MARINADE_BRUSH', mesh: marinadeBrush.hitMesh },
+        { type: 'BASKET', mesh: basketHitBox },
+        { type: 'GLAZE_BRUSH', mesh: glazeBrush.hitMesh },
+        { type: 'PEPPER', mesh: pepperShaker.hitMesh },
+        { type: 'CHILI', mesh: chiliShaker.hitMesh },
+        { type: 'PLUM', mesh: plumShaker.hitMesh },
+        { type: 'CUMIN', mesh: cuminShaker.hitMesh },
+        { type: 'BASIL', mesh: basilBowl.hitMesh },
+        { type: 'GARLIC', mesh: garlicBowl.hitMesh },
+        { type: 'SCALLION', mesh: scallionBowl.hitMesh },
+        { type: 'CLEAVER', mesh: cleaverHit }
+      ];
+    }
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      updateNDC(e);
+      raycaster.setFromCamera(pointer, camera);
+
+      if (!activeDrag) {
+        const hits = raycaster.intersectObjects(getAllInteractables().map((t) => t.mesh), false);
+        container.classList.toggle('hover-interact', hits.length > 0);
+        return;
+      }
+
+      if (!raycaster.ray.intersectPlane(dragPlane, planePt)) return;
+      const delta = planePt.clone().sub(lastWorldPt);
+      const speed = delta.length();
+      lastWorldPt.copy(planePt);
+      const cCenter = chicken.corePos;
+
+      if (activeDrag === 'CHICKEN') {
+        maxChickenDragSpeed = Math.max(maxChickenDragSpeed, speed);
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.8, 8.4);
+        const nz = THREE.MathUtils.clamp(planePt.z, -2.0, 2.3);
+        let liftY = 1.78;
+
+        if (Math.abs(nx - fryerPos.x) < vatW * 0.45 && Math.abs(nz - fryerPos.z) < vatD * 0.45) {
+          liftY = basketGroup.position.y < 2.42 ? 1.98 : Math.max(liftY, basketGroup.position.y + 0.35);
+        }
+
+        // 浸入黃金全蛋液 (-4.85, 0.45)
+        if (Math.hypot(nx - (-4.85), nz - 0.45) < 0.86) {
+          liftY = 1.38;
+          eggLiquid.position.y = 0.275 + Math.sin(performance.now() * 0.025) * 0.012;
+          if (!state.hasEggWash) {
+            state.hasEggWash = true;
+            audio.playLiquidDip();
+            paintEggWashBothSides();
+            for (let i = 0; i < 18; i++) {
+              spawnParticle({
+                pos: new THREE.Vector3(nx + (Math.random() - 0.5) * 0.9, 1.42, nz + (Math.random() - 0.5) * 0.9),
+                vel: new THREE.Vector3((Math.random() - 0.5) * 1.4, 1.0 + Math.random() * 0.9, (Math.random() - 0.5) * 1.4),
+                color: 0xffca3a,
+                scale: 0.48,
+                life: 0.45,
+                gravity: -4.5
+              });
+            }
+          }
+        } else {
+          eggLiquid.position.y = 0.265;
+        }
+
+        // 摩擦粗顆粒地瓜粉 (-2.95, 0.45)
+        if (Math.abs(nx - (-2.95)) < 1.04 && Math.abs(nz - 0.45) < 1.40) {
+          liftY = 1.32;
+          if (speed > 0.015) {
+            state.flourRubDist += speed;
+            const maxCoat = state.hasEggWash ? 1.0 : 0.78;
+            chicken.setFlourCoating(Math.min(maxCoat, state.flourRubDist / 7.2));
+            const now = performance.now();
+            if (now - lastSoundTick > 95) {
+              audio.playFlourRub();
+              lastSoundTick = now;
+            }
+            if (Math.random() < 0.65) {
+              spawnParticle({
+                pos: new THREE.Vector3(nx + (Math.random() - 0.5) * 1.1, 1.34, nz + (Math.random() - 0.5) * 1.1),
+                vel: new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.8 + Math.random() * 1.0, (Math.random() - 0.5) * 1.4),
+                color: 0xfff8eb,
+                scale: 0.62,
+                life: 0.52,
+                gravity: -3.2
+              });
+            }
+          }
+        }
+
+        chicken.grabTarget.set(nx, liftY, nz);
+        if (Math.hypot(nx - paperBagPos.x, nz - paperBagPos.z) > 1.35) {
+          state.inBag = false;
+        }
+      } else if (activeDrag === 'TONGS') {
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.8, 8.4);
+        const nz = THREE.MathUtils.clamp(planePt.z, -2.0, 2.3);
+        const inFryerZone = Math.abs(nx - fryerPos.x) < vatW * 0.48 && Math.abs(nz - fryerPos.z) < vatD * 0.48;
+        const targetY = inFryerZone ? 2.15 : 1.56;
+
+        tongsGroup.position.set(nx, targetY, nz);
+        tongsGroup.rotation.set(-0.22 + Math.sin(performance.now() * 0.025) * 0.12, 0.15, 0);
+
+        // 夾嘴動態開合
+        const distToChicken = Math.hypot(nx - cCenter.x, nz - cCenter.z);
+        const pinch = distToChicken < 1.15 ? 0.02 : 0.12;
+        tongsTopArm.rotation.x = pinch;
+        tongsBotArm.rotation.x = -pinch;
+
+        // 用油炸夾滑過或挑動雞排時觸發彈道式空中拋翻！
+        if (distToChicken < 1.08 && speed > 0.032) {
+          const power = speed > 0.16 ? 1.62 : 1.05;
+          const push = new THREE.Vector2(delta.x * 2.2, delta.z * 2.2);
+          executeFunFlip(power, push, '油炸夾挑翻');
+          tongsGroup.position.y = targetY + 0.35;
+        }
+      } else if (activeDrag === 'MALLET') {
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.8, 8.2);
+        const nz = THREE.MathUtils.clamp(planePt.z, -1.8, 2.2);
+        malletGroup.rotation.set(0, 0, 0);
+        malletGroup.position.set(nx, 1.58, nz);
+
+        if (Math.hypot(nx - cCenter.x, nz - cCenter.z) < 1.15 && speed > 0.045) {
+          const now = performance.now();
+          if (now - lastSoundTick > 180) {
+            lastSoundTick = now;
+            state.poundHits++;
+            malletGroup.position.y = 1.26;
+            audio.playMeatPound();
+            chicken.poundAt(new THREE.Vector3(nx, cCenter.y, nz));
+          }
+        }
+      } else if (activeDrag === 'MARINADE_BRUSH' || activeDrag === 'GLAZE_BRUSH') {
+        const brushObj = activeDrag === 'MARINADE_BRUSH' ? marinadeBrush : glazeBrush;
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.8, 8.2);
+        const nz = THREE.MathUtils.clamp(planePt.z, -1.8, 2.2);
+        brushObj.group.position.set(nx, 1.52, nz);
+        brushObj.group.rotation.set(0.25, 0, Math.sin(performance.now() * 0.02) * 0.35);
+
+        if (Math.hypot(nx - cCenter.x, nz - cCenter.z) < 1.15 && speed > 0.015) {
+          const u = THREE.MathUtils.clamp((nx - cCenter.x) / (2.0 * chicken.spreadScale) + 0.5, 0.05, 0.95);
+          const v = THREE.MathUtils.clamp((nz - cCenter.z) / (2.1 * chicken.spreadScale) + 0.5, 0.05, 0.95);
+          const targetFace = chicken.isFlipped ? TEX.botFace : TEX.topFace;
+          paintSauceOnFace(
+            targetFace,
+            chicken.isFlipped ? 1 - u : u,
+            v,
+            activeDrag === 'MARINADE_BRUSH' ? 'rgba(62, 22, 6, 0.25)' : 'rgba(92, 18, 4, 0.34)'
+          );
+
+          if (activeDrag === 'MARINADE_BRUSH') state.marinadeStrokes++;
+          else state.glazeStrokes++;
+
+          const now = performance.now();
+          if (now - lastSoundTick > 110) {
+            audio.playBrushStroke();
+            lastSoundTick = now;
+          }
+        }
+      } else if (activeDrag === 'BASKET') {
+        const nx = THREE.MathUtils.clamp(planePt.x, 0.55, 1.15);
+        const liftY = THREE.MathUtils.clamp(2.45 + (pointer.y + 0.1) * 2.4, 2.02, 3.2);
+        state.basketTargetPos.set(nx, liftY, -0.05);
+
+        if (speed > 0.036) {
+          shakeAccum += speed;
+          if (shakeAccum > 0.44) {
+            shakeAccum = 0;
+            audio.playMetalClink(400 + Math.random() * 120);
+
+            if (chicken.isInsideFryerArea()) {
+              if (basketGroup.position.y < 2.45) {
+                executeFunFlip(speed > 0.15 ? 1.58 : 1.05, new THREE.Vector2(delta.x * 1.6, 0), '炸籃顛鍋拋翻');
+              } else {
+                state.drainShakes++;
+                for (let i = 0; i < 16; i++) {
+                  spawnParticle({
+                    pos: new THREE.Vector3(cCenter.x + (Math.random() - 0.5) * 1.4, 2.68, cCenter.z + (Math.random() - 0.5) * 1.4),
+                    vel: new THREE.Vector3((Math.random() - 0.5) * 0.5, -1.8 - Math.random(), (Math.random() - 0.5) * 0.5),
+                    color: 0xf59b23,
+                    scale: 0.44,
+                    life: 0.48,
+                    gravity: -5.0
+                  });
+                }
+              }
+            }
+          }
+        }
+      } else if (['PEPPER', 'CHILI', 'PLUM', 'CUMIN'].includes(activeDrag)) {
+        const map = { PEPPER: pepperShaker, CHILI: chiliShaker, PLUM: plumShaker, CUMIN: cuminShaker };
+        const shaker = map[activeDrag];
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.5, 8.2);
+        const nz = THREE.MathUtils.clamp(planePt.z, -1.8, 2.2);
+        shaker.group.position.set(nx, 2.38, nz);
+        shaker.group.rotation.z = Math.PI * 0.78 + Math.sin(performance.now() * 0.026) * 0.28;
+
+        if (Math.hypot(nx - cCenter.x, nz - cCenter.z) < 1.35 && speed > 0.025) {
+          shakeAccum += speed;
+          if (shakeAccum > 0.34) {
+            shakeAccum = 0;
+            sprinkleUnlimitedSpice(activeDrag);
+          }
+        }
+      } else if (['BASIL', 'GARLIC', 'SCALLION'].includes(activeDrag)) {
+        const map = { BASIL: basilBowl, GARLIC: garlicBowl, SCALLION: scallionBowl };
+        const bowl = map[activeDrag];
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.5, 8.2);
+        const nz = THREE.MathUtils.clamp(planePt.z, -1.8, 2.2);
+        bowl.group.position.set(nx, 1.88, nz);
+        bowl.group.rotation.z = 0.52;
+
+        if (Math.hypot(nx - cCenter.x, nz - cCenter.z) < 1.25 && speed > 0.02) {
+          shakeAccum += speed;
+          if (shakeAccum > 0.38) {
+            shakeAccum = 0;
+            scatterUnlimitedTopping(activeDrag);
+          }
+        }
+      } else if (activeDrag === 'CLEAVER') {
+        const nx = THREE.MathUtils.clamp(planePt.x, -7.5, 8.2);
+        const nz = THREE.MathUtils.clamp(planePt.z, -1.6, 2.2);
+        cleaverGroup.rotation.set(0, 0, 0);
+        cleaverGroup.position.set(nx, 1.54, nz);
+
+        if (Math.abs(nx - cCenter.x) < 1.15 && speed > 0.02) {
+          for (let i = 0; i < 5; i++) {
+            if (!chicken.slicesCut[i]) {
+              const lineZ = cCenter.z + (i - 2) * 0.34;
+              if (Math.abs(nz - lineZ) < 0.14) {
+                performCleaverSlice(i);
+              }
+            }
+          }
+        }
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      audio.init();
+      pointerDownScreen.set(e.clientX, e.clientY);
+      pointerDownTime = performance.now();
+      maxChickenDragSpeed = 0;
+      updateNDC(e);
+      raycaster.setFromCamera(pointer, camera);
+
+      const targets = getAllInteractables();
+      const hits = raycaster.intersectObjects(targets.map((t) => t.mesh), false);
+      if (hits.length === 0) return;
+
+      const hit = hits[0];
+      const found = targets.find((t) => t.mesh === hit.object);
+      if (!found) return;
+
+      activeDrag = found.type;
+      shakeAccum = 0;
+      container.classList.add('dragging');
+
+      const planeY = found.type === 'BASKET' ? 2.45 : ['PEPPER', 'CHILI', 'PLUM', 'CUMIN'].includes(found.type) ? 2.28 : 1.72;
+      dragPlane.set(new THREE.Vector3(0, 1, 0), -planeY);
+      raycaster.ray.intersectPlane(dragPlane, planePt);
+      lastWorldPt.copy(planePt);
+
+      if (found.type === 'CHICKEN') {
+        chicken.grabbed = true;
+        chicken.grabTarget.copy(planePt);
+        chicken.grabOffset.set(
+          THREE.MathUtils.clamp(chicken.corePos.x - planePt.x, -0.5, 0.5),
+          0,
+          THREE.MathUtils.clamp(chicken.corePos.z - planePt.z, -0.5, 0.5)
+        );
+      } else if (found.type === 'TONGS' || found.type === 'CLEAVER') {
+        audio.playMetalClink(680);
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.button !== 0 || !activeDrag) return;
+      const done = activeDrag;
+      activeDrag = null;
+      container.classList.remove('dragging');
+
+      const clickMoveDist = Math.hypot(e.clientX - pointerDownScreen.x, e.clientY - pointerDownScreen.y);
+      const holdDuration = performance.now() - pointerDownTime;
+
+      if (done === 'CHICKEN') {
+        chicken.grabbed = false;
+        const c = chicken.corePos;
+
+        // 1) 若在紙袋內點擊：大口試吃
+        if (state.inBag && clickMoveDist < 6) {
+          takeCrunchyBite();
+          return;
+        }
+
+        // 2) 雙擊雞排，或在油鍋/砧板上快速短距離上甩：觸發超爽空中拋翻！
+        const now = performance.now();
+        if (clickMoveDist < 8) {
+          if (now - lastChickenClickTime < 340 && !state.inBag) {
+            lastChickenClickTime = 0;
+            executeFunFlip(1.1, new THREE.Vector2(0, 0), '雙擊空中拋翻');
+            return;
+          }
+          lastChickenClickTime = now;
+        } else if (holdDuration < 240 && clickMoveDist > 36 && Math.abs(c.x - fryerPos.x) < vatW * 0.45 && Math.abs(c.z - fryerPos.z) < vatD * 0.45) {
+          const flickPower = clickMoveDist > 110 ? 1.62 : 1.08;
+          executeFunFlip(flickPower, new THREE.Vector2((e.clientX - pointerDownScreen.x) * 0.008, (e.clientY - pointerDownScreen.y) * 0.008), '手勢甩翻');
+          return;
+        }
+
+        // 3) 放進加大型油炸鍋範圍內（保留放下位置，不固定於中心）
+        if (Math.abs(c.x - fryerPos.x) < vatW * 0.45 && Math.abs(c.z - fryerPos.z) < vatD * 0.45) {
+          state.basketTargetPos.copy(basketFryPos);
+          chicken.corePos.y = basketFryPos.y - 0.12;
+          audio.startOilSizzle();
+          audio.boostOilSizzle();
+          focusOnPoint(new THREE.Vector3(fryerPos.x, 1.9, fryerPos.z));
+        }
+        // 4) 放上調味切塊砧板
+        else if (Math.abs(c.x - 4.45) < 1.35 && Math.abs(c.z - 0.45) < 1.5) {
+          chicken.placeAt(new THREE.Vector3(4.45, 1.12 + chicken.halfThickness, 0.45), 0);
+          cutGuidesGroup.visible = !chicken.slicesCut.every(Boolean);
+          cutGuidesGroup.position.set(4.45, 1.44, 0.45);
+          focusOnPoint(new THREE.Vector3(4.45, 1.25, 0.45));
+        }
+        // 5) 放進防油紙袋並彈出訂單連動動態評分
+        else if (Math.hypot(c.x - paperBagPos.x, c.z - paperBagPos.z) < 1.35) {
+          state.inBag = true;
+          cutGuidesGroup.visible = false;
+          chicken.placeAt(new THREE.Vector3(paperBagPos.x - 0.05, 1.34 + chicken.halfThickness, paperBagPos.z + 0.25), -0.25);
+          focusOnPoint(new THREE.Vector3(paperBagPos.x, 1.48, paperBagPos.z));
+          triggerAnimatedScorecard();
+        }
+      } else if (done === 'TONGS') {
+        tongsGroup.position.copy(tongsHome);
+        tongsGroup.rotation.set(0.08, 0.25, 0);
+        tongsTopArm.rotation.x = 0.08;
+        tongsBotArm.rotation.x = -0.06;
+      } else if (done === 'MALLET') {
+        malletGroup.position.copy(malletHome);
+        malletGroup.rotation.set(0, 0.4, Math.PI / 2);
+      } else if (done === 'MARINADE_BRUSH') {
+        marinadeBrush.group.position.copy(marinadeBrush.homePos);
+        marinadeBrush.group.rotation.set(0.35, 0, 0.2);
+      } else if (done === 'GLAZE_BRUSH') {
+        glazeBrush.group.position.copy(glazeBrush.homePos);
+        glazeBrush.group.rotation.set(0.35, 0, 0.2);
+      } else if (done === 'BASKET') {
+        if (state.basketTargetPos.y >= 2.55) {
+          state.basketTargetPos.copy(basketRestHighPos);
+          audio.stopOilSizzle();
+          audio.playMetalClink(490);
+        } else {
+          state.basketTargetPos.copy(basketFryPos);
+          if (chicken.isInsideFryerArea()) audio.startOilSizzle();
+        }
+      } else if (['PEPPER', 'CHILI', 'PLUM', 'CUMIN'].includes(done)) {
+        const map = { PEPPER: pepperShaker, CHILI: chiliShaker, PLUM: plumShaker, CUMIN: cuminShaker };
+        const s = map[done];
+        s.group.position.copy(s.homePos);
+        s.group.rotation.set(0, 0, 0);
+      } else if (['BASIL', 'GARLIC', 'SCALLION'].includes(done)) {
+        const map = { BASIL: basilBowl, GARLIC: garlicBowl, SCALLION: scallionBowl };
+        const b = map[done];
+        b.group.position.copy(b.homePos);
+        b.group.rotation.set(0, 0, 0);
+      } else if (done === 'CLEAVER') {
+        cleaverGroup.position.copy(cleaverHome);
+        cleaverGroup.rotation.set(0, 0, Math.PI / 2);
+      }
+    });
+
+    // =========================================================
+    // 10. 雙面繪製、無限加料、切塊與「客戶訂單連動」評分系統
+    // =========================================================
+    function paintSauceOnFace(faceObj, u, v, rgbaStr) {
+      const ctx = faceObj.ctx;
+      const cx = u * 1024;
+      const cy = v * 1024;
+      const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 95);
+      grad.addColorStop(0, rgbaStr);
+      grad.addColorStop(1, 'rgba(62, 22, 6, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 95, 0, Math.PI * 2);
+      ctx.fill();
+      faceObj.tex.needsUpdate = true;
+    }
+
+    function paintEggWashBothSides() {
+      [TEX.topFace, TEX.botFace].forEach((f) => {
+        f.ctx.fillStyle = 'rgba(255, 204, 51, 0.30)';
+        f.ctx.fillRect(0, 0, 1024, 1024);
+        f.tex.needsUpdate = true;
+      });
+    }
+
+    function sprinkleUnlimitedSpice(type) {
+      audio.playShaker();
+      let colors;
+      if (type === 'PEPPER') { state.pepperCount++; colors = [0x3d3830, 0xede8df]; }
+      else if (type === 'CHILI') { state.chiliCount++; colors = [0xd92316, 0x991209]; }
+      else if (type === 'PLUM') { state.plumCount++; colors = [0xd98a73, 0xf2b5a2]; }
+      else { state.cuminCount++; colors = [0x9c6615, 0xd49b38]; }
+
+      const speckGeo = new THREE.SphereGeometry(0.017, 5, 5);
+      const cCenter = chicken.corePos;
+
+      for (let i = 0; i < 48; i++) {
+        const c = colors[i % colors.length];
+        const speck = new THREE.Mesh(speckGeo, new THREE.MeshBasicMaterial({ color: c }));
+        const nodeIdx = Math.floor(Math.random() * chicken.count);
+        chicken.addAttachedTopping(speck, nodeIdx, (Math.random() - 0.5) * 0.14, 0.014, (Math.random() - 0.5) * 0.14);
+
+        spawnParticle({
+          pos: new THREE.Vector3(cCenter.x + (Math.random() - 0.5) * 1.4, 2.15, cCenter.z + (Math.random() - 0.5) * 1.4),
+          vel: new THREE.Vector3((Math.random() - 0.5) * 0.35, -1.85, (Math.random() - 0.5) * 0.35),
+          color: c,
+          scale: 0.36,
+          life: 0.42
+        });
+      }
+    }
+
+    function scatterUnlimitedTopping(type) {
+      audio.playShaker();
+      let geo, mat, count;
+      if (type === 'BASIL') { state.basilCount++; geo = basilGeo; mat = basilMat; count = 6; }
+      else if (type === 'GARLIC') { state.garlicCount++; geo = garlicGeo; mat = garlicMat; count = 8; }
+      else { state.scallionCount++; geo = scallionGeo; mat = scallionMat; count = 10; }
+
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * Math.PI, (Math.random() - 0.5) * 0.5);
+        const nodeIdx = Math.floor(Math.random() * chicken.count);
+        chicken.addAttachedTopping(mesh, nodeIdx, (Math.random() - 0.5) * 0.18, 0.022, (Math.random() - 0.5) * 0.18);
+      }
+    }
+
+    function performCleaverSlice(idx) {
+      chicken.sliceRow(idx);
+      state.isCut = true;
+      cutLineMeshes[idx].visible = false;
+      audio.playChopAndCrunch();
+      cleaverGroup.position.y = 1.25;
+
+      const c = chicken.corePos;
+      for (let k = 0; k < 14; k++) {
+        spawnParticle({
+          pos: new THREE.Vector3(c.x + (Math.random() - 0.5) * 1.2, 1.45, c.z + (idx - 2) * 0.34),
+          vel: new THREE.Vector3((Math.random() - 0.5) * 1.8, 1.1 + Math.random() * 1.2, (Math.random() - 0.5) * 1.8),
+          color: 0xe39624,
+          scale: 0.42,
+          life: 0.45,
+          gravity: -5
+        });
+      }
+      if (chicken.slicesCut.every(Boolean)) cutGuidesGroup.visible = false;
+    }
+
+    function triggerAnimatedScorecard() {
+      const ord = state.order;
+      const topT = state.cookTopTime;
+      const botT = state.cookBottomTime;
+      const totalT = topT + botT;
+      const sideDiff = Math.abs(topT - botT);
+
+      // 1. 肉質嫩度與醃漬
+      const tenderScore = Math.min(100, Math.round(
+        45 + Math.min(35, state.poundHits * 9) + Math.min(20, state.marinadeStrokes * 2.5)
+      ));
+
+      // 2. 脆皮金黃、雙面均勻與翻面技巧
+      const coatPoints = (state.hasEggWash ? 22 : 8) + Math.min(34, chicken.flourCoat * 34);
+      const balancePoints = Math.max(0, 32 - sideDiff * 10);
+      const flipSkillBonus = Math.min(12, state.goldenFlipCount * 6 + state.trickFlipCount * 5 + (state.flipCount > 0 ? 3 : 0));
+      const crispScore = Math.min(100, Math.round(coatPoints + balancePoints + flipSkillBonus));
+
+      // 3. 油炸火候與瀝油度
+      let heatScore = 30;
+      if (totalT < 5.5) heatScore = Math.round(25 + totalT * 7);
+      else if (totalT <= 15.5) heatScore = Math.round(92 - Math.abs(totalT - 11.5) * 3.5);
+      else heatScore = Math.max(15, Math.round(85 - (totalT - 15.5) * 12));
+      if (state.drainShakes > 0) heatScore = Math.min(100, heatScore + 8);
+
+      // 4. 客戶訂單契合度（核心新增！逐項核對客人點餐單）
+      const spiceCounts = { PEPPER: state.pepperCount, CHILI: state.chiliCount, PLUM: state.plumCount, CUMIN: state.cuminCount };
+      const toppingCounts = { BASIL: state.basilCount, GARLIC: state.garlicCount, SCALLION: state.scallionCount };
+
+      let orderPts = 100;
+      const orderFeedbacks = [];
+
+      // 4a. 烤肉醬核對
+      if (ord.wantGlaze) {
+        if (state.glazeStrokes > 0) {
+          orderFeedbacks.push(`✅ 烤肉醬：已依訂單刷上秘製烤肉醬！`);
+        } else {
+          orderPts -= 22;
+          orderFeedbacks.push(`❌ 烤肉醬：客人指定要刷烤肉醬，但這份沒刷到！`);
+        }
+      } else {
+        if (state.glazeStrokes === 0) {
+          orderFeedbacks.push(`✅ 原味脆皮：完美保留客人指定的不刷醬口感！`);
+        } else {
+          orderPts -= 18;
+          orderFeedbacks.push(`❌ 原味要求：客人交代「千萬別刷醬」，結果刷了烤肉醬！`);
+        }
+      }
+
+      // 4b. 指定調味粉核對
+      const missingSpices = ord.spices.filter((k) => spiceCounts[k] === 0);
+      if (ord.spices.length > 0) {
+        if (missingSpices.length === 0) {
+          orderFeedbacks.push(`✅ 調味粉：${ord.spices.map((k) => SPICE_NAMES[k]).join('、')}全部到位！`);
+        } else {
+          orderPts -= missingSpices.length * 14;
+          orderFeedbacks.push(`❌ 漏撒調味粉：少了客人點的【${missingSpices.map((k) => SPICE_NAMES[k]).join('、')}】`);
+        }
+      }
+
+      // 4c. 指定配料核對
+      const missingToppings = ord.toppings.filter((k) => toppingCounts[k] === 0);
+      if (ord.toppings.length > 0) {
+        if (missingToppings.length === 0) {
+          orderFeedbacks.push(`✅ 黃金配料：${ord.toppings.map((k) => TOPPING_NAMES[k]).join('、')}香氣十足！`);
+        } else {
+          orderPts -= missingToppings.length * 14;
+          orderFeedbacks.push(`❌ 漏加配料：少了客人點的【${missingToppings.map((k) => TOPPING_NAMES[k]).join('、')}】`);
+        }
+      } else if (state.basilCount + state.garlicCount + state.scallionCount > 0) {
+        orderPts -= 8;
+        orderFeedbacks.push(`⚠️ 額外加料：客人沒點配料，老闆熱情多送了配料！`);
+      }
+
+      // 4d. 切塊 vs 整塊不切核對
+      if (ord.wantCut) {
+        if (state.isCut) {
+          orderFeedbacks.push(`✅ 刀工切塊：已依客人要求切塊方便享用！`);
+        } else {
+          orderPts -= 20;
+          orderFeedbacks.push(`❌ 忘記切塊：客人點了要切塊，整片直接裝袋了！`);
+        }
+      } else {
+        if (!state.isCut) {
+          orderFeedbacks.push(`✅ 整塊不切：完美鎖住肉汁，符合客人「不切」要求！`);
+        } else {
+          orderPts -= 22;
+          orderFeedbacks.push(`❌ 誤切雞排：客人特別叮嚀「整塊不切」，結果被切開了！`);
+        }
+      }
+
+      // 4e. 裝袋確認
+      if (!state.inBag) {
+        orderPts -= 12;
+        orderFeedbacks.push(`⚠️ 尚未裝袋：記得把雞排拖進右側「防油紙袋」交給客人喔！`);
+      }
+
+      const orderMatchScore = Math.max(0, Math.min(100, Math.round(orderPts)));
+
+      // 5. 佐料豐富度
+      const spiceTotal = state.pepperCount + state.chiliCount + state.plumCount + state.cuminCount;
+      const topTotal = state.basilCount + state.garlicCount + state.scallionCount;
+      const flavorScore = Math.min(100, Math.round(
+        40 + Math.min(25, state.glazeStrokes * 4) + Math.min(20, spiceTotal * 3) + Math.min(15, topTotal * 2)
+      ));
+
+      // 6. 刀工與擺盤完整度
+      const cutCount = chicken.slicesCut.filter(Boolean).length;
+      const presentScore = Math.min(100, Math.round(
+        (state.inBag ? 68 : 40) + (ord.wantCut ? Math.min(32, cutCount * 7) : (!state.isCut ? 32 : 10))
+      ));
+
+      const totalScore = Math.round(
+        orderMatchScore * 0.30 +
+        crispScore * 0.22 +
+        heatScore * 0.22 +
+        tenderScore * 0.12 +
+        flavorScore * 0.07 +
+        presentScore * 0.07
+      );
+
+      let rankTitle = '🥇 S 雙面金黃大師';
+      let stampColor = '#4cd964';
+      if (totalT < 5.0) {
+        rankTitle = '🥶 生的啦！冰冷生肉見習生';
+        stampColor = '#38bdf8';
+      } else if (topT > 9.5 || botT > 9.5) {
+        rankTitle = '💀 焦炭黑暗料理王';
+        stampColor = '#a855f7';
+      } else if (orderMatchScore < 55) {
+        rankTitle = '😵 做錯單啦！迷糊老闆見習生';
+        stampColor = '#f43f5e';
+      } else if (sideDiff > 3.5) {
+        rankTitle = '🌗 陰陽雙色半熟匠';
+        stampColor = '#f59e0b';
+      } else if (totalScore >= 92) {
+        rankTitle = '👑 S+ 傳說夜市排隊王';
+        stampColor = '#ffd166';
+      } else if (totalScore >= 82) {
+        rankTitle = '🥇 S 雙面金黃大師';
+        stampColor = '#4cd964';
+      } else if (totalScore >= 68) {
+        rankTitle = '🔥 A 巷口人氣炸雞攤';
+        stampColor = '#fb923c';
+      } else {
+        rankTitle = '🔰 B 深夜新手練習生';
+        stampColor = '#94a3b8';
+      }
+
+      const notes = [];
+      notes.push(`<strong>${ord.customer}（訂單 ${ord.id}）核對結果：</strong>`);
+      notes.push(...orderFeedbacks);
+      notes.push(`🔥 雙面受熱：正面 ${topT.toFixed(1)}s / 背面 ${botT.toFixed(1)}s（拋翻 ${state.flipCount} 次，黃金時機 ${state.goldenFlipCount} 次${state.trickFlipCount > 0 ? `，540°特技 ${state.trickFlipCount} 次` : ''}）`);
+
+      ui.reviewCard.style.display = 'block';
+      ui.reviewCard.classList.remove('pop-in', 'stamp-shake');
+      void ui.reviewCard.offsetWidth;
+      ui.reviewCard.classList.add('pop-in');
+
+      ui.rankStamp.textContent = rankTitle;
+      ui.rankStamp.style.color = stampColor;
+      ui.rankStamp.style.borderColor = stampColor;
+      ui.rankStamp.classList.remove('slammed');
+
+      const metrics = [
+        { label: '🧾 客戶訂單契合度 (30%)', val: orderMatchScore, isOrder: true },
+        { label: '✨ 脆皮金黃與拋翻技巧', val: crispScore },
+        { label: '🔥 油炸火候與瀝油度', val: heatScore },
+        { label: '🔨 肉質嫩度與醃漬', val: tenderScore },
+        { label: '🧂 醬汁與配料風味', val: flavorScore },
+        { label: '🔪 刀工與裝袋完整度', val: presentScore }
+      ];
+
+      ui.metricsList.innerHTML = metrics.map((m, idx) => `
+        <div class="metric-row" id="m-row-${idx}">
+          <div class="metric-label-line">
+            <span>${m.label}</span>
+            <span>${m.val} 分</span>
+          </div>
+          <div class="metric-bar-bg">
+            <div class="metric-bar-fill ${m.isOrder ? 'order-highlight' : ''}" id="m-fill-${idx}"></div>
+          </div>
+        </div>
+      `).join('');
+
+      ui.reviewText.innerHTML = notes.join('<br />');
+
+      metrics.forEach((m, idx) => {
+        setTimeout(() => {
+          const row = document.getElementById(`m-row-${idx}`);
+          const fill = document.getElementById(`m-fill-${idx}`);
+          if (row && fill) {
+            row.classList.add('visible');
+            fill.style.width = `${m.val}%`;
+          }
+        }, 120 + idx * 95);
+      });
+
+      let curNum = 0;
+      const stepInc = Math.max(1, Math.ceil(totalScore / 26));
+      const countTimer = setInterval(() => {
+        curNum = Math.min(totalScore, curNum + stepInc);
+        ui.totalScoreNum.textContent = curNum;
+        audio.playScoreTick(420 + curNum * 4);
+        if (curNum >= totalScore) {
+          clearInterval(countTimer);
+        }
+      }, 28);
+
+      setTimeout(() => {
+        ui.rankStamp.classList.add('slammed');
+        ui.reviewCard.classList.add('stamp-shake');
+        audio.playStampSlam();
+
+        const c = chicken.corePos;
+        for (let i = 0; i < 36; i++) {
+          spawnParticle({
+            pos: new THREE.Vector3(c.x, c.y + 0.35, c.z),
+            vel: new THREE.Vector3(
+              (Math.random() - 0.5) * 3.4,
+              1.8 + Math.random() * 2.4,
+              (Math.random() - 0.5) * 3.4
+            ),
+            color: i % 2 === 0 ? 0xffd166 : 0xff6b35,
+            scale: 0.55,
+            life: 0.85,
+            gravity: -4.2
+          });
+        }
+      }, 680);
+    }
+
+    function takeCrunchyBite() {
+      if (state.bitesTaken >= 6) return;
+      state.bitesTaken++;
+      audio.playBiteCrunch(0.36, 0.54);
+
+      const c = chicken.corePos;
+      for (let i = 0; i < 26; i++) {
+        spawnParticle({
+          pos: new THREE.Vector3(c.x + (Math.random() - 0.5) * 0.9, 1.75, c.z + (Math.random() - 0.5) * 0.9),
+          vel: new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.4 + Math.random() * 1.8, (Math.random() - 0.5) * 2.4),
+          color: 0xe39624,
+          scale: 0.45,
+          life: 0.55,
+          gravity: -5.5
+        });
+      }
+      chicken.jiggleAmp = 0.04;
+      ui.stepDesc.textContent = `咔滋！！咬了第 ${state.bitesTaken} 口，原切厚雞排肉汁四溢、外酥內嫩！`;
+    }
+
+    const colRaw = new THREE.Color(0xf7ecd7);
+    const colGold = new THREE.Color(0xffbe55);
+    const colAmber = new THREE.Color(0xd66e14);
+    const colBurnt = new THREE.Color(0x21140f);
+    let topBlended = false;
+    let botBlended = false;
+
+    function updateSingleFaceVisual(cookSec, faceTexObj, matObj, isTopSideFlag, alreadyBlendedFlag) {
+      const ratio = THREE.MathUtils.clamp(cookSec / 9.5, 0, 1);
+
+      if (!alreadyBlendedFlag && ratio > 0.16) {
+        faceTexObj.ctx.globalAlpha = 0.86;
+        faceTexObj.ctx.drawImage(TEX.friedColorC, 0, 0);
+        faceTexObj.ctx.globalAlpha = 1;
+        faceTexObj.tex.needsUpdate = true;
+        alreadyBlendedFlag = true;
+      }
+
+      const targetCol = new THREE.Color();
+      if (ratio < 0.55) {
+        targetCol.lerpColors(colRaw, colGold, ratio / 0.55);
+        matObj.roughness = 0.85 - (ratio / 0.55) * 0.48;
+      } else if (ratio < 0.82) {
+        targetCol.lerpColors(colGold, colAmber, (ratio - 0.55) / 0.27);
+        matObj.emissive.setHex(0x240900);
+        matObj.roughness = 0.34;
+      } else {
+        targetCol.lerpColors(colAmber, colBurnt, (ratio - 0.82) / 0.18);
+        matObj.emissive.setHex(0x000000);
+        matObj.roughness = 0.34 + ((ratio - 0.82) / 0.18) * 0.55;
+      }
+      matObj.color.copy(targetCol);
+
+      for (let i = 0; i < chicken.FLAKE_COUNT; i++) {
+        if (chicken.flakes[i].isTopSide === isTopSideFlag) {
+          chicken.flakeInstanced.setColorAt(i, targetCol);
+        }
+      }
+      chicken.flakeInstanced.instanceColor.needsUpdate = true;
+      return alreadyBlendedFlag;
+    }
+
+    function assignOrder(index) {
+      state.order = ORDERS[index % ORDERS.length];
+      ui.orderId.textContent = state.order.id;
+      ui.orderCustomer.textContent = state.order.customer;
+      ui.orderBody.textContent = state.order.text;
+      renderOrderChecklist();
+    }
+
+    function resetSimulation() {
+      audio.stopOilSizzle();
+      state.poundHits = 0;
+      state.marinadeStrokes = 0;
+      state.hasEggWash = false;
+      state.flourRubDist = 0;
+      state.cookTopTime = 0;
+      state.cookBottomTime = 0;
+      state.currentSideCookTime = 0;
+      state.flipCount = 0;
+      state.goldenFlipCount = 0;
+      state.trickFlipCount = 0;
+      state.drainShakes = 0;
+      state.glazeStrokes = 0;
+      state.pepperCount = 0;
+      state.chiliCount = 0;
+      state.plumCount = 0;
+      state.cuminCount = 0;
+      state.basilCount = 0;
+      state.garlicCount = 0;
+      state.scallionCount = 0;
+      state.isCut = false;
+      state.inBag = false;
+      state.bitesTaken = 0;
+      state.basketTargetPos.copy(basketRestHighPos);
+      topBlended = false;
+      botBlended = false;
+
+      chicken.regenerateIrregularShape();
+      chicken.spreadScale = 1.0;
+      chicken.halfThickness = 0.165;
+      chicken.firmness = 0.45;
+      chicken.isFlipped = false;
+      chicken.flipAngle = 0;
+      chicken.flipAngVel = 0;
+      chicken.airY = 0;
+      chicken.airVelY = 0;
+      chicken.isAirborneFlipping = false;
+      chicken.grabbed = false;
+      chicken.slicesCut = [false, false, false, false, false];
+      chicken.sliceGap = [0, 0, 0, 0, 0];
+      chicken.clearToppings();
+      chicken.setFlourCoating(0);
+
+      TEX.paintRawMusclePattern(TEX.topFace.ctx);
+      TEX.paintRawMusclePattern(TEX.botFace.ctx);
+      TEX.topFace.tex.needsUpdate = true;
+      TEX.botFace.tex.needsUpdate = true;
+
+      [chicken.topMat, chicken.botMat, chicken.sideMat].forEach((m) => {
+        m.color.setHex(0xffffff);
+        m.emissive.setHex(0x000000);
+        m.roughness = 0.32;
+      });
+
+      const initFlakeCol = new THREE.Color(0xfbf4e6);
+      for (let i = 0; i < chicken.FLAKE_COUNT; i++) {
+        chicken.flakeInstanced.setColorAt(i, initFlakeCol);
+      }
+      chicken.flakeInstanced.instanceColor.needsUpdate = true;
+
+      chicken.placeAt(new THREE.Vector3(-6.75, 1.27, 0.45), (Math.random() - 0.5) * 0.25);
+      cutGuidesGroup.visible = false;
+      cutLineMeshes.forEach((m) => (m.visible = true));
+      ui.reviewCard.style.display = 'none';
+
+      assignOrder(state.orderNum);
+      state.orderNum++;
+
+      focusOnPoint(new THREE.Vector3(-4.8, 1.25, 0.45));
+      updateDynamicBanner();
+    }
+
+    document.getElementById('btn-score').addEventListener('click', triggerAnimatedScorecard);
+    document.getElementById('btn-continue').addEventListener('click', () => {
+      ui.reviewCard.style.display = 'none';
+    });
+    document.getElementById('btn-next').addEventListener('click', resetSimulation);
+    document.getElementById('btn-cycle-order').addEventListener('click', () => {
+      assignOrder(state.orderNum++);
+    });
+    document.getElementById('btn-focus').addEventListener('click', () => {
+      focusOnPoint(chicken.corePos);
+    });
+    document.getElementById('btn-labels').addEventListener('click', (e) => {
+      stickersVisible = !stickersVisible;
+      allStickers.forEach((m) => (m.visible = stickersVisible));
+      e.target.textContent = stickersVisible ? '🏷️ 物品貼紙：顯示' : '🏷️ 物品貼紙：隱藏';
+    });
+    document.getElementById('btn-sound').addEventListener('click', (e) => {
+      const on = audio.toggle();
+      e.target.textContent = on ? '🔊 音效：開啟' : '🔇 音效：靜音';
+    });
+
+    // =========================================================
+    // 11. 主渲染迴圈
+    // =========================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.04);
+      const elapsed = clock.getElapsedTime();
+      const nowSec = performance.now() * 0.001;
+
+      if (autoCameraActive) {
+        camera.position.lerp(camGoalPos, 4.2 * dt);
+        controls.target.lerp(camGoalTarget, 4.2 * dt);
+      }
+
+      basketGroup.position.lerp(state.basketTargetPos, 11 * dt);
+
+      // 熱油對流波紋 ＋ 拋翻落水濺起同心圓波浪！
+      const oPos = oilGeo.attributes.position;
+      const dtSplash = nowSec - lastOilSplashTime;
+      for (let i = 0; i < oPos.count; i++) {
+        const ox = oPos.getX(i), oz = oPos.getZ(i);
+        let yWave = Math.sin(ox * 5 + elapsed * 9) * 0.015 + Math.cos(oz * 6 - elapsed * 11) * 0.015;
+        if (dtSplash >= 0 && dtSplash < 1.6) {
+          const wx = fryerPos.x + ox;
+          const wz = fryerPos.z + oz;
+          const dist = Math.hypot(wx - lastOilSplashPos.x, wz - lastOilSplashPos.y);
+          yWave += Math.sin(dist * 10.5 - dtSplash * 18.0) * Math.exp(-dist * 1.35 - dtSplash * 2.8) * 0.068;
+        }
+        oPos.setY(i, yWave);
+      }
+      oPos.needsUpdate = true;
+
+      const fryingNow = isCutletInHotOil();
+      if (fryingNow && !chicken.isAirborneFlipping) {
+        state.currentSideCookTime += dt;
+        if (!chicken.isFlipped) {
+          state.cookBottomTime += dt * 1.0;
+          state.cookTopTime += dt * 0.25;
+        } else {
+          state.cookTopTime += dt * 1.0;
+          state.cookBottomTime += dt * 0.25;
+        }
+
+        // 更新油鍋上方 3D 黃金翻面進度環
+        flipTimerRingGroup.visible = true;
+        flipTimerRingGroup.lookAt(camera.position);
+        const prog = THREE.MathUtils.clamp(state.currentSideCookTime / 6.5, 0.02, 1.0);
+        ringFill.geometry.dispose();
+        ringFill.geometry = new THREE.RingGeometry(0.34, 0.42, 36, 1, Math.PI * 0.5, -prog * Math.PI * 2);
+        if (state.currentSideCookTime < 3.2) {
+          ringFillMat.color.setHex(0xfef08a); // 預熱中
+        } else if (state.currentSideCookTime <= 6.5) {
+          ringFillMat.color.setHex(0x4ade80); // 黃金翻面區間！
+        } else {
+          ringFillMat.color.setHex(0xf87171); // 該翻面了！
+        }
+
+        const avgCookRatio = THREE.MathUtils.clamp((state.cookTopTime + state.cookBottomTime) / 15.0, 0, 1);
+        audio.updateOilSizzleTone(avgCookRatio);
+        chicken.firmness = THREE.MathUtils.lerp(0.45, 0.96, Math.min(1, avgCookRatio * 1.25));
+
+        topBlended = updateSingleFaceVisual(state.cookTopTime, TEX.topFace, chicken.topMat, true, topBlended);
+        botBlended = updateSingleFaceVisual(state.cookBottomTime, TEX.botFace, chicken.botMat, false, botBlended);
+        chicken.sideMat.color.lerpColors(chicken.topMat.color, chicken.botMat.color, 0.5);
+
+        if (Math.random() < 0.85) {
+          spawnParticle({
+            pos: new THREE.Vector3(chicken.corePos.x + (Math.random() - 0.5) * 2.0, 2.28, chicken.corePos.z + (Math.random() - 0.5) * 2.1),
+            vel: new THREE.Vector3(0, 0.4 + Math.random() * 0.35, 0),
+            color: 0xffd57a,
+            scale: 0.42 + Math.random() * 0.65,
+            life: 0.32,
+            isBubble: true
+          });
+        }
+        if (Math.random() < 0.42) {
+          spawnParticle({
+            pos: new THREE.Vector3(chicken.corePos.x + (Math.random() - 0.5) * 1.6, 2.38, chicken.corePos.z + (Math.random() - 0.5) * 1.8),
+            vel: new THREE.Vector3((Math.random() - 0.5) * 0.3, 1.45 + Math.random() * 0.8, 0),
+            color: 0xffffff,
+            scale: 1.25 + Math.random() * 1.1,
+            life: 0.95
+          });
+        }
+      } else {
+        if (!fryingNow) {
+          audio.stopOilSizzle();
+          flipTimerRingGroup.visible = false;
+        }
+        if (Math.random() < 0.25) {
+          spawnParticle({
+            pos: new THREE.Vector3(fryerPos.x + (Math.random() - 0.5) * 3.0, 2.28, fryerPos.z + (Math.random() - 0.5) * 3.4),
+            vel: new THREE.Vector3(0, 0.25, 0),
+            color: 0xffc857,
+            scale: 0.35,
+            life: 0.3,
+            isBubble: true
+          });
+        }
+      }
+
+      chicken.stepPhysics(dt, fryingNow);
+      renderOrderChecklist();
+      updateDynamicBanner();
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          p.mesh.geometry.dispose();
+          p.mesh.material.dispose();
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vel.y += p.gravity * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        const ratio = p.life / p.maxLife;
+        p.mesh.material.opacity = ratio * (p.isBubble ? 0.65 : 0.85);
+        if (!p.isBubble && p.gravity === 0) {
+          p.mesh.scale.addScalar(dt * 1.45);
+        }
+      }
+
+      fryerAmberLight.intensity = 10.5 + Math.sin(elapsed * 20) * 1.4;
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    resetSimulation();
+    animate();
+  </script>
+</body>
+</html>
